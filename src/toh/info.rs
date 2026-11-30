@@ -312,4 +312,59 @@ mod tests {
         let parsed = Info::parse_from_bytes(&bytes).unwrap();
         assert_eq!(info, parsed);
     }
+
+    #[test]
+    fn unknown_keys() {
+        let yaml = "vendor_id: 0
+product_id: 50
+vendor_name: Testing
+product_name: Unknown keys
+leave_power_on: true
+some_text: foobar
+some_integer: 42
+another_integer: -100
+a_large_integer: 18446744073709551615
+a_bit_smaller_integer: 9223372036854775807
+very_small_integer: -9223372036854775808
+some_float: 2.05
+big_float: 9007199254740992.0
+small_float: -9007199254740992.0
+some_boolean: true
+another_boolean: false
+a_null_value: null
+";
+        let info: Info = yaml_serde::from_str(yaml).unwrap();
+        assert_eq!(info.vendor_id, 0);
+        assert_eq!(info.product_id, 50);
+        assert_eq!(info.schema_version, None);
+        assert_eq!(info.serial_number, None);
+        assert_eq!(info.vendor_name, Some("Testing".to_owned()));
+        assert_eq!(info.product_name, Some("Unknown keys".to_owned()));
+        assert_eq!(info.vendor_website, None);
+        assert_eq!(info.product_website, None);
+        assert_eq!(info.leave_power_on, Some(true));
+        assert_eq!(info.power_input_toh, None);
+        let expected = [
+            ("some_text", ExtraValue::Text("foobar".to_owned())),
+            ("some_integer", ExtraValue::U64(42)),
+            ("another_integer", ExtraValue::I64(-100)),
+            ("a_large_integer", ExtraValue::U64(18446744073709551615)),
+            (
+                "a_bit_smaller_integer",
+                ExtraValue::U64(9223372036854775807),
+            ),
+            ("very_small_integer", ExtraValue::I64(-9223372036854775808)),
+            ("some_float", ExtraValue::F64(2.05)),
+            ("big_float", ExtraValue::F64(9_007_199_254_740_992.0)),
+            ("small_float", ExtraValue::F64(-9_007_199_254_740_992.0)),
+            ("some_boolean", ExtraValue::Boolean(true)),
+            ("another_boolean", ExtraValue::Boolean(false)),
+            ("a_null_value", ExtraValue::Null),
+        ];
+        assert_eq!(info.extra.len(), expected.len());
+        for (key, value) in expected {
+            let found = info.extra.get(key).unwrap();
+            assert_eq!(found, &value);
+        }
+    }
 }

@@ -19,5 +19,6 @@ pub mod i2cdev;
 pub mod id;
 pub mod interrupt;
 pub mod power;
+pub mod subboard;
 mod systemd;
 pub mod toh;

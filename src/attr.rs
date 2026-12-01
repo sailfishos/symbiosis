@@ -101,3 +101,11 @@ impl Attribute<ReadWrite> {
         Ok(attr)
     }
 }
+
+pub fn read_attribute_to_string<P: AsRef<Path>>(path: P) -> io::Result<String> {
+    Attribute {
+        path: path.as_ref().to_path_buf(),
+        _dir: PhantomData::<Read>,
+    }
+    .read_to_string()
+}

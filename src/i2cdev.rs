@@ -3,8 +3,12 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //! I²C / I3C character device access.
+//!
+//! The kernel provides a custom driver based on i2c-dev that extends it with I3C capabilities.
+//! This module allows to use either one. I3C transactions are not always available but depend on
+//! the connected TOH and the device it connects to.
 
-use crate::bus::find_toh_i2c_bus;
+use crate::{bus::find_toh_i2c_bus, subboard::SubBoard};
 use libc::{self, ioctl};
 use std::ffi::OsStr;
 use std::fs::{self, File};
@@ -21,7 +25,25 @@ const I2C_SLAVE: libc::c_ulong = 0x0703;
 // From Linux admin guide
 const I2C_DEV_MAJOR: libc::c_uint = 89;
 
-/// Checks that the device is char device with either major number 89 or one that belongs to
+/// Transaction type for `Read` and `Write`.
+#[derive(Copy, Clone, Debug)]
+pub enum TransactionType {
+    /// Use I²C transactions.
+    I2c,
+    /// Use I3C transactions.
+    I3c,
+}
+
+impl From<TransactionType> for libc::c_ulong {
+    fn from(transaction_type: TransactionType) -> Self {
+        match transaction_type {
+            TransactionType::I2c => 0,
+            TransactionType::I3c => 1,
+        }
+    }
+}
+
+/// Checks that the device file is char device with either major number 89 or one that belongs to
 /// toh_bus subsystem.
 ///
 /// Major number 89 is what Linux uses for i2c-dev devices. toh_bus reserves major number
@@ -94,12 +116,59 @@ impl I2cDev {
         }
     }
 
-    /// Set I²C / I3C device address.
+    /// Set target device address.
     pub fn set_target_address(&mut self, address: u32) -> Result<()> {
         let raw_fd = self.file.as_raw_fd();
 
         // SAFETY: This is the right ioctl number and arguments are suitable.
         let result = unsafe { ioctl(raw_fd, I2C_SLAVE, address) };
+        if result < 0 {
+            Err(Error::last_os_error())?
+        }
+        Ok(())
+    }
+
+    /// Check if the device file is I3C compatible.
+    ///
+    /// This always returns `false` if this instance was created for a i2c-dev device.
+    ///
+    /// This only checks if the sub board is such version that the buffer chip has been designed for
+    /// use with I3C.
+    pub fn check_i3c_compatibility(&self) -> Result<bool> {
+        let metadata = self.file.metadata()?;
+        let rdev = metadata.rdev();
+        Ok(libc::major(rdev) != I2C_DEV_MAJOR && SubBoard::i3c_compatible()?)
+    }
+
+    /// Check if I3C transactions are available on the device file.
+    ///
+    /// Note that this only depends on what has been configured for the bus.
+    /// I3C transcations are never available if the device file is i2c-dev device instead of toh_bus
+    /// device.
+    pub fn check_i3c_availability(&self) -> Result<bool> {
+        let metadata = self.file.metadata()?;
+        let rdev = metadata.rdev();
+        let major = libc::major(rdev);
+        let minor = libc::minor(rdev);
+        Ok(major != I2C_DEV_MAJOR
+            && fs::read_to_string(format!(
+                "/sys/dev/char/{}:{}/subsystem/toh-{}/i3c",
+                major, minor, minor
+            ))? == "1\n")
+    }
+
+    /// Select transaction type for `Read` and `Write`.
+    pub fn set_transaction_type(&self, transaction_type: TransactionType) -> Result<()> {
+        let raw_fd = self.file.as_raw_fd();
+
+        // SAFETY: This is the right ioctl number and arguments are suitable.
+        let result = unsafe {
+            ioctl(
+                raw_fd,
+                libc::_IO('t' as u32, 0x01),
+                libc::c_ulong::from(transaction_type),
+            )
+        };
         if result < 0 {
             Err(Error::last_os_error())?
         }

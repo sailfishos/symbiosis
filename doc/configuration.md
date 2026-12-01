@@ -3,12 +3,13 @@ TOH configuration
 Symbiosis can be configured per TOH with [YAML](https://en.wikipedia.org/wiki/YAML) config files.
 
 Config files are organized under _/usr/share/tohd-1/tohs/_ directory.
-After TOH is successfully detected, symbiosis reads all files ending in _.yaml_ file extension from _/usr/share/tohd-1/tohs/VID/PID/_ directory, where _VID_ is _vendor ID_ and _PID_ is _product ID_ of the detected TOH.
-The files are read in sorted file name order, which allows for example prefixing them with a number.
+After TOH is successfully detected, symbiosis reads all files ending in _.yaml_ file extension from _/usr/share/tohd-1/tohs/VID/PID/_ and _/usr/share/tohd-1/tohs/VID/PID/RE/_ directories, where _VID_ is _vendor ID_, _PID_ is _product ID_ and _RE_ is _revision number_ of the detected TOH.
+The files are read in sorted file name order, which allows for example prefixing them with a number and mixing files from both directories.
 In some cases, later read files can overwrite configuration defined in earlier read files.
 
-Vendor ID and product ID are formatted in lower case hexadecimal format and padded with zero (0) to four characters.
-Thus TOH with vendor ID 1 and product id 49374 would have its configuration read from _/usr/share/tohd-1/tohs/0001/c0de/_.
+Vendor ID, product ID and revision are formatted in lower case hexadecimal format and padded with zero (0) to four characters.
+If revision number is omitted, the value of zero is used instead.
+Thus TOH with vendor ID 1, product id 49374 and no defined revision would have its configuration read from _/usr/share/tohd-1/tohs/0001/c0de/_ and _/usr/share/tohd-1/tohs/0001/c0de/0000/_.
 
 Example configuration
 ---------------------

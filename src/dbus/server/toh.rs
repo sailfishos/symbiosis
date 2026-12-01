@@ -180,6 +180,11 @@ impl Toh {
     }
 
     #[zbus(property)]
+    fn revision(&self) -> Optional<u16> {
+        self.info.revision.into()
+    }
+
+    #[zbus(property)]
     fn extra_data(&self) -> HashMap<String, OwnedValue> {
         self.info
             .extra

@@ -174,6 +174,7 @@ impl<'proxy> Toh<'proxy> {
         // current?! Is there some stream we could listen to here?
 
         let fw_version = self.toh.firmware_version().await.unwrap_or_default().into();
+        let revision = self.toh.revision().await.unwrap_or_default().into();
 
         Ok(
             Info {
@@ -188,6 +189,7 @@ impl<'proxy> Toh<'proxy> {
                 leave_power_on: self.toh.leave_power_on().await?.into(),
                 power_input_toh: self.toh.power_input_toh().await?.into(),
                 fw_version,
+                revision,
                 extra:
                     self.toh
                         .extra_data()

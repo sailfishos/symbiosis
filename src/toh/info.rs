@@ -65,6 +65,7 @@ pub struct Info {
     pub leave_power_on: Option<bool>,
     pub power_input_toh: Option<bool>,
     pub fw_version: Option<String>,
+    pub revision: Option<u16>,
     // Insert any known keys from data before this
     #[serde(flatten)]
     pub extra: BTreeMap<String, ExtraValue>,
@@ -177,6 +178,12 @@ impl Info {
             .remove("FW")
             .map(|value| value.into_text())
             .transpose()?;
+        let revision = payload
+            .remove("RE")
+            .map(|value| value.into_integer())
+            .transpose()?
+            .map(u16::try_from)
+            .transpose()?;
 
         Ok(Info {
             vendor_id,
@@ -190,6 +197,7 @@ impl Info {
             leave_power_on,
             power_input_toh,
             fw_version,
+            revision,
             extra: payload
                 .into_iter()
                 .map(|(key, value)| Ok((key, ExtraValue::try_from(value)?)))
@@ -212,6 +220,7 @@ impl Info {
             leave_power_on,
             power_input_toh,
             fw_version,
+            revision,
             extra,
             ..
         } = self;
@@ -239,8 +248,11 @@ impl Info {
         if let Some(value) = fw_version {
             payload.insert("FW".to_owned(), value.as_str().into());
         }
+        if let Some(value) = revision {
+            payload.insert("RE".to_owned(), (*value).into());
+        }
         if !payload.is_empty() {
-            // Zero is the only existing version payload schema.
+            // Zero is the only existing version of payload schema.
             payload.insert("SC".to_owned(), 0.into());
         }
 
@@ -293,7 +305,7 @@ impl Info {
 
     /// Read configs for this TOH.
     pub fn read_configs(&self) -> Result<Option<Configs>, ConfigError> {
-        Configs::find(self.vendor_id, self.product_id)
+        Configs::find(self.vendor_id, self.product_id, self.revision.unwrap_or(0))
     }
 
     /// Apply overrides from configs to this `Info` instance.

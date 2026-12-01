@@ -23,6 +23,7 @@ The properties are as in the following table:
 | `ProductWebsite`  | Product website from TOH payload or config overrides.                                 |
 | `LeavePowerOn`    | Request to leave power on after reading payload from TOH payload or config overrides. |
 | `PowerInputToh`   | Whether TOH provides power from TOH payload or config overrides.                      |
+| `FirmwareVersion` | Freeform firmware version text from TOH payload.                                      |
 | `ExtraData`       | Any extra keys and values from config overrides.                                      |
 
 Symbiosis places any unrecognized configuration keys from overrides to `ExtraData`.

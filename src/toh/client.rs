@@ -172,6 +172,9 @@ impl<'proxy> Toh<'proxy> {
         // TODO: Make sure all properties have been fetched to avoid many D-Bus calls
         // TODO: How do we check that if the D-Bus object disappears that the info is still
         // current?! Is there some stream we could listen to here?
+
+        let fw_version = self.toh.firmware_version().await.unwrap_or_default().into();
+
         Ok(
             Info {
                 vendor_id: self.toh.vendor_id().await?,
@@ -184,6 +187,7 @@ impl<'proxy> Toh<'proxy> {
                 product_website: self.toh.product_website().await?.into(),
                 leave_power_on: self.toh.leave_power_on().await?.into(),
                 power_input_toh: self.toh.power_input_toh().await?.into(),
+                fw_version,
                 extra:
                     self.toh
                         .extra_data()

@@ -64,6 +64,7 @@ pub struct Info {
     pub product_website: Option<String>,
     pub leave_power_on: Option<bool>,
     pub power_input_toh: Option<bool>,
+    pub fw_version: Option<String>,
     // Insert any known keys from data before this
     #[serde(flatten)]
     pub extra: BTreeMap<String, ExtraValue>,
@@ -172,6 +173,10 @@ impl Info {
             .remove("PI")
             .map(|value| value.into_bool())
             .transpose()?;
+        let fw_version = payload
+            .remove("FW")
+            .map(|value| value.into_text())
+            .transpose()?;
 
         Ok(Info {
             vendor_id,
@@ -184,6 +189,7 @@ impl Info {
             vendor_website,
             leave_power_on,
             power_input_toh,
+            fw_version,
             extra: payload
                 .into_iter()
                 .map(|(key, value)| Ok((key, ExtraValue::try_from(value)?)))
@@ -205,6 +211,7 @@ impl Info {
             product_website,
             leave_power_on,
             power_input_toh,
+            fw_version,
             extra,
             ..
         } = self;
@@ -228,6 +235,9 @@ impl Info {
         }
         if let Some(value) = power_input_toh {
             payload.insert("PI".to_owned(), (*value).into());
+        }
+        if let Some(value) = fw_version {
+            payload.insert("FW".to_owned(), value.as_str().into());
         }
         if !payload.is_empty() {
             // Zero is the only existing version payload schema.

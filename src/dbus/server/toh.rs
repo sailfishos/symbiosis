@@ -175,6 +175,11 @@ impl Toh {
     }
 
     #[zbus(property)]
+    fn firmware_version(&self) -> Optional<String> {
+        self.info.fw_version.clone().into()
+    }
+
+    #[zbus(property)]
     fn extra_data(&self) -> HashMap<String, OwnedValue> {
         self.info
             .extra

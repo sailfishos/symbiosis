@@ -69,6 +69,14 @@ Requires: %{name} = %{version}-%{release}
 %description examples-interrupt
 This provides a simple example that demonstrates interrupt pin use.
 
+%package examples-i3c-temp
+Summary:  I3C temperature sensor example for %{name}
+Requires: %{name} = %{version}-%{release}
+Requires(post): systemd
+
+%description examples-i3c-temp
+This provides an example of using I3C transfers with a suitable temperature sensor.
+
 %prep
 %autosetup -a1 -n %{name}-%{version}
 
@@ -149,6 +157,10 @@ install -D -m0644 examples/i2c-speed-test/i2c-speed-test.yaml %{buildroot}%{tohd
 install -D -m0755 %{rustbuilddir}/examples/interrupt %{buildroot}%{_libexecdir}/toh/interrupt
 install -D -m0644 examples/interrupt/interrupt.yaml %{buildroot}%{tohdatadir}/examples/interrupt.yaml
 
+# I3C temperature sensor example
+install -D -m0755 %{rustbuilddir}/examples/i3c-temp %{buildroot}%{_libexecdir}/toh/i3c-temp
+install -D -m0644 examples/i3c-temp/p3t17550p.yaml %{buildroot}%{tohdatadir}/tohs/0000/00ff/i3c-temp.yaml
+
 %post
 systemctl daemon-reload || :
 systemctl try-restart %{name}.service || :
@@ -191,3 +203,7 @@ systemctl daemon-reload || :
 %{_libexecdir}/toh/interrupt
 %dir %{tohdatadir}/examples
 %{tohdatadir}/examples/interrupt.yaml
+
+%files examples-i3c-temp
+%{_libexecdir}/toh/i3c-temp
+%{tohdatadir}/tohs/0000

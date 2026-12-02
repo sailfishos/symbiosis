@@ -1,0 +1,8 @@
+# SPDX-FileCopyrightText: 2026 Jolla Mobile Ltd
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+vendor_id: 0
+product_id: 0xFF
+vendor_name: "Symbiosis examples"
+product_name: "I3C temperature sensor example"

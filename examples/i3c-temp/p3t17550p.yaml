@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Jolla Mobile Ltd
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+--- # I3C temperature sensor example for NXP P3T17550P
+override:
+  temp-sensor-chip: p3t17550p
+  temp-sensor-address: 0x4c
+capabilities:
+  - i3c
+devices:
+  - address: 0x4c
+access:
+  i2c-dev:
+    - /usr/libexec/toh/i3c-temp

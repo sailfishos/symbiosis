@@ -2,16 +2,14 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! Bus control.
+//! I²C device control.
 
+use super::BUS_PATH;
 use crate::attr::{Attribute, Write};
 use crate::i2cdev::I2cDev;
 use std::fs::{self, read_dir};
 use std::io::{self, Error, ErrorKind};
 use std::path::Path;
-
-// TOH I3C/I²C bus has address 11d00000
-const BUS_PATH: &str = "/sys/devices/platform/soc/11d00000.i2c";
 
 /// Finds the number of the TOH I²C bus.
 ///

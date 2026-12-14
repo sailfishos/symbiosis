@@ -109,3 +109,11 @@ pub fn read_attribute_to_string<P: AsRef<Path>>(path: P) -> io::Result<String> {
     }
     .read_to_string()
 }
+
+pub fn write_attribute<P: AsRef<Path>>(path: P, content: &[u8]) -> io::Result<()> {
+    Attribute {
+        path: path.as_ref().to_path_buf(),
+        _dir: PhantomData::<Write>,
+    }
+    .write(content)
+}

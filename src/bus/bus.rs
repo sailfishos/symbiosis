@@ -4,7 +4,7 @@
 
 //! Toh_bus control.
 
-use super::{i2c::*, BUS_PATH};
+use super::{i2c::*, i3c::*, BUS_PATH};
 use crate::attr::*;
 use enumflags2::{bitflags, BitFlags};
 use std::fs;
@@ -69,6 +69,7 @@ impl AsBytes for BitFlags<Reconfigure> {
 /// Control over toh_bus device.
 pub struct TohBus {
     i2c_bus: u8,
+    i3c_bus: u8,
     reconfigure: Attribute<Write>,
 }
 
@@ -79,10 +80,27 @@ impl TohBus {
         log::debug!("Found TOH bus i2c-{i2c_bus}, i3c-{i3c_bus}");
         Ok(Self {
             i2c_bus,
+            i3c_bus,
             reconfigure: Attribute::writable(format!(
                 "/sys/class/toh-bus/toh-{i2c_bus}/reconfigure"
             ))?,
         })
+    }
+
+    /// Check if I3C transactions are enabled on the toh_bus device.
+    pub fn is_i3c_enabled(&self) -> Result<bool> {
+        Ok(
+            read_attribute_to_string(format!("/sys/class/toh-bus/toh-{}/i3c", self.i2c_bus))?
+                == "1\n",
+        )
+    }
+
+    /// Set whether I3C transactions are enabled on the toh_bus device.
+    pub fn set_i3c_enabled(&self, enabled: bool) -> Result<()> {
+        write_attribute(
+            format!("/sys/class/toh-bus/toh-{}/i3c", self.i2c_bus),
+            if enabled { b"1\n" } else { b"0\n" },
+        )
     }
 
     /// Reconfigure the bus via device attribute.
@@ -93,6 +111,11 @@ impl TohBus {
     /// Return [`I2cBus`] for this bus.
     pub fn i2c_bus(&mut self) -> Result<I2cBus> {
         I2cBus::for_bus(self.i2c_bus)
+    }
+
+    /// Return I3cBus for this bus.
+    pub fn i3c_bus(&mut self) -> I3cBus<'_> {
+        I3cBus::new(self, self.i3c_bus)
     }
 
     /// Revokes any open toh_bus file descriptors for the bus.

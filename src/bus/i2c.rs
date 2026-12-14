@@ -4,6 +4,7 @@
 
 //! I²C device control.
 
+use super::devices::*;
 use super::BUS_PATH;
 use crate::attr::{Attribute, Write};
 use crate::i2cdev::I2cDev;
@@ -71,12 +72,12 @@ impl I2cBus {
         );
 
         // Check if the device already exists!
-        let directory = self
+        let path = self
             .new_device
             .path
             .with_file_name(format!("{}-{:04x}", self.bus, address));
-        if directory.exists() {
-            let current_name = fs::read_to_string(directory.join("name"))?;
+        if path.exists() {
+            let current_name = fs::read_to_string(path.join("name"))?;
             let current_name = current_name.trim_end();
             if current_name != name {
                 // Wrong name, remove and add again
@@ -100,32 +101,21 @@ impl I2cBus {
     ///
     /// Returns [`Err`] if removing any target device fails but tries to remove all of them.
     pub(crate) fn remove_all_targets(&mut self) -> io::Result<()> {
-        log::debug!("Removing all devices from i2c-{}", self.bus);
+        log::debug!("Removing all targets from i2c-{}", self.bus);
         // Find all directories that start with "N-", where N is bus number, get the addresses from
         // those names and try to remove _all_ of them.
-        let filter = format!("{}-", self.bus);
-        let failures = read_dir(BUS_PATH)?
-            .filter_map(Result::ok)
-            .filter(|entry| {
-                entry
-                    .file_type()
-                    .map(|metadata| metadata.is_dir())
-                    .unwrap_or(false)
-            })
-            .map(|entry| entry.path())
-            .filter_map(|path| {
-                path.file_name()?
-                    .to_str()?
-                    .strip_prefix(&filter)
-                    .and_then(|address| u8::from_str_radix(address, 16).ok())
-            })
-            .map(|address| {
-                log::debug!("Removing target 0x{address:02x} from i2c-{}", self.bus);
-                self.delete_device
-                    .write(format!("0x{address:02x}\n").as_bytes())
-            })
-            .filter_map(Result::err)
-            .collect::<Vec<_>>();
+        let failures = Devices::<u8>::new(
+            Path::new(BUS_PATH).join(format!("i2c-{}", self.bus)),
+            self.bus,
+        )?
+        .filter_map(Result::ok)
+        .map(|Device { address, .. }| {
+            log::debug!("Removing target 0x{address:02x} from i2c-{}", self.bus);
+            self.delete_device
+                .write(format!("0x{address:02x}\n").as_bytes())
+        })
+        .filter_map(Result::err)
+        .collect::<Vec<_>>();
         // Returning the first error if any.
         if let Some(error) = failures.into_iter().next() {
             Err(error)

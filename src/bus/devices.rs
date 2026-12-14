@@ -22,6 +22,12 @@ mod address {
             u8::from_str_radix(address, 16).ok()
         }
     }
+
+    impl Address for u64 {
+        fn from_str(address: &str) -> Option<Self> {
+            u64::from_str_radix(address, 16).ok()
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

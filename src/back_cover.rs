@@ -10,6 +10,7 @@ use crate::bus::TohBus;
 use crate::id::{AdcValue, Id, TohId};
 use crate::interrupt::{IntState, Interrupt as Int};
 use crate::power::{self, Power, PowerStateRequestError};
+use crate::subboard::SubBoard;
 use crate::toh::*;
 use async_trait::async_trait;
 use std::convert::Infallible;
@@ -106,6 +107,7 @@ impl BackCover<state::Detached> {
         let mut bus = TohBus::new()?;
         bus.revoke()?;
         bus.i2c_bus()?.remove_all_targets()?;
+        bus.i3c_bus().reset()?;
         let mut pwr = Power::new()?;
         pwr.request_state(power::State::Off)?;
 
@@ -477,6 +479,7 @@ where
         } = self;
         bus.revoke()?;
         bus.i2c_bus()?.remove_all_targets()?;
+        bus.i3c_bus().reset()?;
         Ok(BackCover {
             id,
             int,
@@ -663,20 +666,30 @@ impl<S: state::State + std::marker::Send + state::Identifiable> EnableTargetDevi
     for BackCover<S>
 {
     fn enable_target_devices(&mut self, targets: Devices) -> io::Result<()> {
+        // TODO: Load modules for drivers
         let Devices {
             devices,
-            capabilities: _,
+            capabilities,
         } = targets;
+        // Enable I3C transactions if TOH requests it and the device is compatible.
+        let use_i3c =
+            capabilities.contains(&config::parse::Capability::I3c) && SubBoard::i3c_compatible()?;
+        self.bus.set_i3c_enabled(use_i3c)?;
+
         let mut bus = self.bus.i2c_bus()?;
-        for config::parse::Device {
-            address,
-            name,
-            driver: _,
-        } in devices.into_iter()
+        for (address, name) in devices
+            .into_iter()
+            .map(|config::parse::Device { address, name, .. }| (address, name))
         {
             bus.add_target(address, name.as_deref())?;
         }
-        // TODO: Bind drivers
+
+        if use_i3c {
+            // Set addresses for I3C targets only after I²C targets so those get pre-defined
+            // addresses and I3C targets will get whatever remains.
+            self.bus.i3c_bus().daa()?;
+        }
+
         Ok(())
     }
 }

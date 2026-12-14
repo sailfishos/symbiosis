@@ -244,7 +244,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         Ok(Some(configs)) => {
                             let (overrides, devices, units, permissions) = configs.split();
                             info.apply_overrides(overrides);
-                            // Expose configured I²C addresses and load drivers.
+                            // Expose configured target addresses and load drivers.
                             back_cover.enable_target_devices(devices)?;
                             Some((units, permissions))
                         }

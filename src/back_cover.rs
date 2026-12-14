@@ -6,8 +6,7 @@
 //!
 //! Uses I²C and GPIO to talk with TOH.
 
-use crate::bus::I2cBus;
-use crate::i2cdev::I2cDev;
+use crate::bus::TohBus;
 use crate::id::{AdcValue, Id, TohId};
 use crate::interrupt::{IntState, Interrupt as Int};
 use crate::power::{self, Power, PowerStateRequestError};
@@ -77,10 +76,9 @@ mod state {
 /// TOH implementation that talks via I²C and GPIO.
 pub struct BackCover<P: state::State + std::marker::Send> {
     id: Id,
-    i2c: I2cDev,
     int: Int,
     pwr: Power<power::ReadWrite>,
-    bus: I2cBus,
+    bus: TohBus,
     channel: watch::Sender<Interrupt>,
     _state: PhantomData<P>,
 }
@@ -104,13 +102,16 @@ impl BackCover<state::Detached> {
     ///
     /// Requires _root_ access and thus is mainly only good for the daemon.
     pub fn new() -> io::Result<Self> {
-        let bus = I2cBus::toh_bus()?;
+        // Let's reset the bus to the very basic state
+        let mut bus = TohBus::new()?;
+        bus.revoke()?;
+        bus.i2c_bus()?.remove_all_targets()?;
         let mut pwr = Power::new()?;
         pwr.request_state(power::State::Off)?;
+
         Ok(Self {
             id: Id::new()?,
             int: Int::new()?,
-            i2c: bus.i2c_dev()?,
             pwr,
             bus,
             channel: watch::Sender::new(Interrupt),
@@ -125,7 +126,6 @@ impl BackCover<state::Detached> {
         self.int.watch(IntState::Low).await?;
         let BackCover {
             id,
-            i2c,
             int,
             pwr,
             bus,
@@ -134,7 +134,6 @@ impl BackCover<state::Detached> {
         } = self;
         Ok(BackCover {
             id,
-            i2c,
             int,
             pwr,
             bus,
@@ -254,7 +253,6 @@ impl BackCover<state::Attached> {
 
         let BackCover {
             id,
-            i2c,
             int,
             mut pwr,
             bus,
@@ -265,7 +263,6 @@ impl BackCover<state::Attached> {
         match adc.identify() {
             TohId::R6k2 => Ok(Variant::WithoutMemoryChip(BackCover {
                 id,
-                i2c,
                 int,
                 pwr,
                 bus,
@@ -274,7 +271,6 @@ impl BackCover<state::Attached> {
             })),
             TohId::R10k => Ok(Variant::With256BBlocks(BackCover {
                 id,
-                i2c,
                 int,
                 pwr,
                 bus,
@@ -283,7 +279,6 @@ impl BackCover<state::Attached> {
             })),
             TohId::R15k => Ok(Variant::With64kBBlocks(BackCover {
                 id,
-                i2c,
                 int,
                 pwr,
                 bus,
@@ -300,7 +295,6 @@ impl BackCover<state::Attached> {
                 pwr.request_state(power::State::Off)?;
                 Ok(Variant::Attached(BackCover {
                     id,
-                    i2c,
                     int,
                     pwr,
                     bus,
@@ -368,7 +362,6 @@ impl<S: state::State + std::marker::Send + state::Powered> PowerDown for BackCov
     fn power_down(self) -> io::Result<BackCover<state::Attached>> {
         let BackCover {
             id,
-            i2c,
             int,
             mut pwr,
             bus,
@@ -378,7 +371,6 @@ impl<S: state::State + std::marker::Send + state::Powered> PowerDown for BackCov
         pwr.request_state(power::State::Off)?;
         Ok(BackCover {
             id,
-            i2c,
             int,
             pwr,
             bus,
@@ -406,7 +398,6 @@ impl<S: state::State + std::marker::Send + state::Identifiable> DisableBusPower 
     fn disable_bus_power(self) -> io::Result<BackCover<state::Identified>> {
         let BackCover {
             id,
-            i2c,
             int,
             mut pwr,
             bus,
@@ -416,7 +407,6 @@ impl<S: state::State + std::marker::Send + state::Identifiable> DisableBusPower 
         pwr.request_state(power::State::Out)?;
         Ok(BackCover {
             id,
-            i2c,
             int,
             pwr,
             bus,
@@ -479,17 +469,16 @@ where
         }
         let BackCover {
             id,
-            i2c,
             int,
             pwr,
             mut bus,
             channel,
             ..
         } = self;
-        bus.remove_all_targets()?;
+        bus.revoke()?;
+        bus.i2c_bus()?.remove_all_targets()?;
         Ok(BackCover {
             id,
-            i2c,
             int,
             pwr,
             bus,
@@ -547,13 +536,15 @@ impl ReadChip for BackCover<state::Present256BBlocks> {
         for address in 0x50..0x60 {
             // Since I3C wrapper driver for I²C cannot be used without configuring devices first, we
             // are creating the devices on the bus before using them.
-            let target = self.bus.add_target(address, None)?;
+            let mut bus = self.bus.i2c_bus()?;
+            let mut i2c = bus.i2c_dev()?;
+            let target = bus.add_target(address, None)?;
             // Set target address, this won't actually do anything on the bus.
-            self.i2c.set_target_address(address.into())?;
+            i2c.set_target_address(address.into())?;
             // Set data address to zero which can fail if there is no such chip.
-            match self.i2c.write_all(&[0]) {
+            match i2c.write_all(&[0]) {
                 Ok(_) => {
-                    self.i2c.read_exact(&mut buf)?;
+                    i2c.read_exact(&mut buf)?;
                     result.extend(buf);
                     target.remove()?;
                 }
@@ -581,11 +572,13 @@ impl ReadChip for BackCover<state::Present256BBlocks> {
 impl ReadChip for BackCover<state::Present64kBBlocks> {
     fn read_chip(&mut self) -> io::Result<Vec<u8>> {
         // The same drill as with 256B blocks chips.
-        let target = self.bus.add_target(0x50, None)?;
+        let mut bus = self.bus.i2c_bus()?;
+        let target = bus.add_target(0x50, None)?;
         // This supports only one block since that is already huge for detection purposes
         // and the header size does not allow more than that anyway.
-        self.i2c.set_target_address(0x50)?;
-        match self.i2c.write_all(&[0, 0]) {
+        let mut i2c = bus.i2c_dev()?;
+        i2c.set_target_address(0x50)?;
+        match i2c.write_all(&[0, 0]) {
             Ok(_) => {
                 let mut result = Vec::with_capacity(2_usize.pow(16));
                 // Read all the blocks in 4k chunks. Note that if the chip is smaller than 64k, this
@@ -593,7 +586,7 @@ impl ReadChip for BackCover<state::Present64kBBlocks> {
                 // any case it is impossible to detect that since the chip will keep looping over.
                 let mut buf = [0; 4096];
                 for _ in 0..16 {
-                    self.i2c.read_exact(&mut buf)?;
+                    i2c.read_exact(&mut buf)?;
                     result.extend(buf);
                 }
                 target.remove()?;
@@ -670,13 +663,14 @@ impl<S: state::State + std::marker::Send + state::Identifiable> EnableTargetDevi
     for BackCover<S>
 {
     fn enable_target_devices(&mut self, targets: Devices) -> io::Result<()> {
+        let mut bus = self.bus.i2c_bus()?;
         for config::parse::Device {
             address,
             name,
             driver: _,
         } in targets.0.into_iter()
         {
-            self.bus.add_target(address, name.as_deref())?;
+            bus.add_target(address, name.as_deref())?;
         }
         // TODO: Bind drivers
         Ok(())

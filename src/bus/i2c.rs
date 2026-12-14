@@ -44,16 +44,21 @@ pub struct I2cBus {
 }
 
 impl I2cBus {
-    /// Create new instance for TOH I²C bus.
-    pub fn toh_bus() -> io::Result<Self> {
-        let bus = find_toh_i2c_bus()?;
-        log::debug!("Found TOH bus i2c-{bus}");
+    /// Create new instance for given I²C bus.
+    pub(crate) fn for_bus(bus: u8) -> io::Result<Self> {
         let path = Path::new(BUS_PATH).join(format!("i2c-{bus}"));
         Ok(Self {
             bus,
             new_device: Attribute::writable(path.join("new_device"))?,
             delete_device: Attribute::writable(path.join("delete_device"))?,
         })
+    }
+
+    /// Create new instance for TOH I²C bus.
+    pub fn toh_bus() -> io::Result<Self> {
+        let bus = find_toh_i2c_bus()?;
+        log::debug!("Found TOH bus i2c-{bus}");
+        Self::for_bus(bus)
     }
 
     /// Create new [`I2cDev`] for this bus.

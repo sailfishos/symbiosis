@@ -4,9 +4,12 @@
 
 //! Bus control.
 
+#[allow(clippy::module_inception)]
+mod bus;
 mod devices;
 mod i2c;
 
+pub use bus::*;
 pub use i2c::*;
 
 // TOH I3C/I²C bus has address 11d00000

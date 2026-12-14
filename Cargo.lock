@@ -1015,6 +1015,7 @@ dependencies = [
  "ciborium",
  "crc32fast",
  "derive_more",
+ "enumflags2",
  "futures",
  "libc",
  "log",

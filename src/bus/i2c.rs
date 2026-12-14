@@ -6,11 +6,11 @@
 
 use super::devices::*;
 use super::BUS_PATH;
-use crate::attr::{Attribute, Write};
+use crate::attr::{write_attribute, Attribute, Write};
 use crate::i2cdev::I2cDev;
 use std::fs::{self, read_dir};
 use std::io::{self, Error, ErrorKind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Finds the number of the TOH I²C bus.
 ///
@@ -92,14 +92,14 @@ impl I2cBus {
             } else {
                 // Already there
                 log::debug!("Already have 0x{address:02x}");
-                return Ok(I2cTarget::new(self, address));
+                return Ok(I2cTarget { path, address });
             }
         }
 
         self.new_device
             .write(format!("{name} 0x{address:02x}\n").as_bytes())?;
         log::debug!("Added target 0x{address:02x}");
-        Ok(I2cTarget::new(self, address))
+        Ok(I2cTarget { path, address })
     }
 
     /// Removes all devices from the bus.
@@ -128,29 +128,46 @@ impl I2cBus {
             Ok(())
         }
     }
+
+    /// Iterator through all I²C devices on the bus.
+    pub fn devices(&self) -> io::Result<impl Iterator<Item = io::Result<I2cTarget>> + '_> {
+        Devices::<u8>::new(
+            Path::new(BUS_PATH).join(format!("i2c-{}", self.bus)),
+            self.bus,
+        )
+        .map(|iterator| iterator.map(|result| result.map(I2cTarget::from)))
+    }
 }
 
 /// Target device that has an address on the bus.
+#[derive(Debug)]
 pub struct I2cTarget {
-    delete_device: Attribute<Write>,
-    address: u8,
+    path: PathBuf,
+    pub address: u8,
+}
+
+impl From<Device<u8>> for I2cTarget {
+    fn from(device: Device<u8>) -> Self {
+        let Device { address, path } = device;
+        Self { path, address }
+    }
 }
 
 impl I2cTarget {
-    fn new(bus: &I2cBus, address: u8) -> Self {
-        Self {
-            delete_device: bus.delete_device.clone(),
-            address,
-        }
+    /// Read device name.
+    pub fn name(&self) -> io::Result<String> {
+        Ok(fs::read_to_string(self.path.join("name"))?
+            .trim_end()
+            .to_owned())
     }
 
     /// Remove the target device from the bus.
     pub fn remove(self) -> io::Result<()> {
-        let I2cTarget {
-            delete_device,
-            address,
-        } = self;
+        let I2cTarget { path, address } = self;
         log::debug!("Removing target 0x{address:02x}");
-        delete_device.write(format!("0x{address:02x}\n").as_bytes())
+        write_attribute(
+            path.with_file_name("delete_device"),
+            format!("0x{address:02x}\n").as_bytes(),
+        )
     }
 }

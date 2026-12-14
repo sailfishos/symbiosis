@@ -61,7 +61,7 @@ Access
 Access control to TOH is provided via `access` object.
 
 This takes two members, `i2c-dev` and `interrupts`, that both take a list of executable paths to allow access for.
-Processes created from `i2c-dev` paths can borrow _i2c-dev character device_ as explained in [Borrowing i2c-dev character device section of the D-Bus interface documentation](dbus_interface.md#borrowing-i2c-dev-character-device).
+Processes created from `i2c-dev` paths can borrow _i2c-dev compatible character device_ as explained in [Borrowing i2c-dev compatible character device section of the D-Bus interface documentation](dbus_interface.md#borrowing-i2c-dev-compatible-character-device).
 Similarly processes created from `interrupts` list's paths can subscribe to TOH generated interrupts as explained in [subscribing to interrupts section of the D-Bus interface documentation](dbus_interface.md#subscribing-to-interrupts).
 If both features are used the in the same process, the executable path must be listed in both members separately.
 
@@ -73,7 +73,7 @@ Defining `name` is optional.
 `address` defines target device address to configure,
 and `name` defines the name to use for the device.
 
-Note that kernel may bind devices to drivers based on `name` and thus it shouldn't be set if TOH is controlled via i2c-dev character device.
+Note that kernel may bind devices to drivers based on `name` and thus it shouldn't be set if TOH is controlled via i2c-dev compatible character device.
 
 System-unit and user-unit
 -------------------------

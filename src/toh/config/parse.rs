@@ -42,6 +42,8 @@ pub(crate) struct Config {
     pub access: Option<Access>,
     #[serde(default)]
     pub devices: Vec<Device>,
+    #[serde(default)]
+    pub capabilities: Vec<Capability>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -129,6 +131,12 @@ pub(crate) struct Device {
     pub address: u8,
     pub name: Option<String>,
     pub driver: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Capability {
+    I3c,
 }
 
 impl Config {
@@ -358,6 +366,8 @@ override:
         assert!(config.system_unit.is_none());
         assert!(config.user_unit.is_none());
         assert!(config.access.is_none());
+        assert!(config.devices.is_empty());
+        assert!(config.capabilities.is_empty());
     }
 
     #[test]
@@ -387,6 +397,8 @@ system-unit:
         .unwrap();
         assert!(config.overrides.is_none());
         assert!(config.access.is_none());
+        assert!(config.devices.is_empty());
+        assert!(config.capabilities.is_empty());
         let unit = config.user_unit.unwrap();
         assert_eq!(unit.name, "my-test-unit");
         assert!(unit.run_on_start);
@@ -433,6 +445,8 @@ access:
         assert!(config.overrides.is_none());
         assert!(config.system_unit.is_none());
         assert!(config.user_unit.is_none());
+        assert!(config.devices.is_empty());
+        assert!(config.capabilities.is_empty());
         let access = config.access.unwrap();
         let value: Vec<_> = access
             .i2c_dev
@@ -461,6 +475,8 @@ access:
         assert!(config.overrides.is_none());
         assert!(config.system_unit.is_none());
         assert!(config.user_unit.is_none());
+        assert!(config.devices.is_empty());
+        assert!(config.capabilities.is_empty());
         let access = config.access.unwrap();
         let value: Vec<_> = access
             .i2c_dev
@@ -494,6 +510,7 @@ devices:
         assert!(config.system_unit.is_none());
         assert!(config.user_unit.is_none());
         assert!(config.access.is_none());
+        assert!(config.capabilities.is_empty());
         assert_eq!(
             config.devices,
             vec![
@@ -532,6 +549,36 @@ devices:
     }
 
     #[test]
+    fn parse_capabilities() {
+        let config: Config = yaml_serde::from_str(
+            "
+--- # Capability value check
+capabilities:
+  - i3c
+",
+        )
+        .unwrap();
+        assert!(config.overrides.is_none());
+        assert!(config.system_unit.is_none());
+        assert!(config.user_unit.is_none());
+        assert!(config.access.is_none());
+        assert!(config.devices.is_empty());
+        assert_eq!(config.capabilities, vec![Capability::I3c]);
+    }
+
+    #[test]
+    fn parse_capabilities_invalid() {
+        assert!(yaml_serde::from_str::<Config>(
+            "
+--- # Invalid capability value check
+capabilities:
+  - i2c
+",
+        )
+        .is_err());
+    }
+
+    #[test]
     fn parse_empty_groups() {
         let config: Config = yaml_serde::from_str(
             "
@@ -541,6 +588,7 @@ access:
 system-unit:
 user-unit:
 devices:
+capabities:
 ",
         )
         .unwrap();
@@ -549,5 +597,6 @@ devices:
         assert!(config.user_unit.is_none());
         assert!(config.access.is_none());
         assert!(config.devices.is_empty());
+        assert!(config.capabilities.is_empty());
     }
 }

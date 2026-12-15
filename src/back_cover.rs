@@ -663,12 +663,16 @@ impl<S: state::State + std::marker::Send + state::Identifiable> EnableTargetDevi
     for BackCover<S>
 {
     fn enable_target_devices(&mut self, targets: Devices) -> io::Result<()> {
+        let Devices {
+            devices,
+            capabilities: _,
+        } = targets;
         let mut bus = self.bus.i2c_bus()?;
         for config::parse::Device {
             address,
             name,
             driver: _,
-        } in targets.0.into_iter()
+        } in devices.into_iter()
         {
             bus.add_target(address, name.as_deref())?;
         }

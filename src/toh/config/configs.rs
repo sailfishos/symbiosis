@@ -44,6 +44,7 @@ pub struct Configs {
     user_units: Vec<parse::SystemdUnit>,
     access: parse::Access,
     devices: Vec<parse::Device>,
+    capabilities: Vec<parse::Capability>,
 }
 
 /// Overrides from [`Configs`].
@@ -91,7 +92,10 @@ pub struct Permissions {
 
 /// Bound target devices on bus from [`Configs`].
 #[derive(Debug, Default)]
-pub struct Devices(pub(crate) Vec<parse::Device>);
+pub struct Devices {
+    pub(crate) devices: Vec<parse::Device>,
+    pub(crate) capabilities: Vec<parse::Capability>,
+}
 
 impl Configs {
     /// Find and read configuration files.
@@ -182,6 +186,7 @@ impl Configs {
             user_unit,
             access,
             devices,
+            capabilities,
         } = config;
         if let Some(overrides) = overrides {
             self.overrides.with_other(overrides);
@@ -197,6 +202,7 @@ impl Configs {
             self.access.interrupts.extend(access.interrupts);
         }
         self.devices.extend(devices);
+        self.capabilities.extend(capabilities);
     }
 
     /// Splits the config into overrides and unit configurations.
@@ -204,13 +210,17 @@ impl Configs {
         let Self {
             overrides,
             devices,
+            capabilities,
             system_units,
             user_units,
             access,
         } = self;
         (
             Overrides { overrides },
-            Devices(devices),
+            Devices {
+                devices,
+                capabilities,
+            },
             Units {
                 system_units,
                 user_units,

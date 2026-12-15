@@ -4,7 +4,10 @@
 
 //! I2cDev loan management.
 
-use crate::power::{self, Power};
+use crate::{
+    bus::TohBus,
+    power::{self, Power},
+};
 use futures::StreamExt;
 use std::io;
 use std::sync::Arc;
@@ -19,14 +22,12 @@ use zbus::{fdo::DBusProxy, names::UniqueName};
 /// Representation of lent out i2c-dev access.
 ///
 /// Note that we cannot possibly guarantee that the process borrowing access to the file descriptor
-/// has exclusive access to it but we still try to do that for benefit of well-behaving clients.
-/// The lending out mechanism also helps less privileged clients as they can be defined in TOH
-/// configuration.
+/// has exclusive access to it as root user can use it outside symbiosis. However we can still
+/// revoke all open accesses that the client may have handed out. The lending out mechanism also
+/// helps less privileged clients as they can be defined eligible in TOH configuration.
 pub(crate) struct Loan {
     /// D-Bus bus name of the process that borrowed the file descriptor.
     owner: UniqueName<'static>,
-    // TODO: This could keep a pidfd for the process too so we can check if it is still holding the
-    // device open.
     /// Power down after use.
     power_down: bool,
 }
@@ -40,8 +41,13 @@ impl Loan {
         Ok(Self { owner, power_down })
     }
 
-    /// Ends the loan and turns off power.
+    /// Ends the loan, revokes access and turns off power.
+    ///
+    /// If revoking fails, this does not return an error but it will be logged.
     pub fn end(self) -> io::Result<()> {
+        if let Err(error) = TohBus::new().and_then(|bus| bus.revoke()) {
+            log::error!("Failed at revoking all access to toh_bus: {error}");
+        }
         Power::new().and_then(|mut pwr| {
             pwr.request_state(if self.power_down {
                 power::State::Off

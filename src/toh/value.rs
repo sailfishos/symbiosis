@@ -10,13 +10,16 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 /// Values in CBOR data.
+///
+/// Note that `yaml_serde` has some limitations on representing these values.
+/// This supports everything that CBOR can support except Maps with non-string keys.
 #[non_exhaustive]
 #[derive(Debug, Clone, Deserialize, PartialEq, From)]
+#[serde(untagged)]
 pub enum ExtraValue {
-    // TODO: Fill in the rest of the data types in CBOR and Yaml
     Boolean(bool),
-    I64(i64),
     U64(u64),
+    I64(i64),
     F64(f64),
     Bytes(Vec<u8>),
     Text(String),
@@ -160,6 +163,9 @@ pub struct NonConvertableValue<'v>(&'v ExtraValue);
 
 impl ExtraValue {
     /// Converts to [`enum@zvariant::Value`] but discards inner values that could not be converted.
+    ///
+    /// Note that integers are converted to their 64-bit formats instead of the most compact
+    /// representation allowed by D-Bus.
     pub fn try_into_dbus_lossy(&self) -> Result<zvariant::Value<'_>, NonConvertableValue<'_>> {
         use zvariant::Value;
         use ExtraValue::*;

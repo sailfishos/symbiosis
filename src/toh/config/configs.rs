@@ -12,7 +12,7 @@ use crate::systemd::Manager;
 use crate::toh::Info;
 use std::collections::HashSet;
 use std::fs::read_dir;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind};
 use std::marker::Send;
 use std::path::PathBuf;
 use thiserror::Error;
@@ -27,10 +27,10 @@ mod paths {
 pub enum ConfigError {
     /// IO error while looking for config files for TOH.
     #[error("IO error: {0}")]
-    IOError(#[from] std::io::Error),
+    IOError(#[from] io::Error),
     /// IO error while reading a config file.
     #[error("IO error in '{0}': {1}")]
-    IOErrorWithFile(PathBuf, std::io::Error),
+    IOErrorWithFile(PathBuf, io::Error),
     /// Parsing error.
     #[error("YAML parsing error in '{0}': {1}")]
     ParsingError(PathBuf, YamlError),
@@ -94,39 +94,70 @@ pub struct Permissions {
 pub struct Devices(pub(crate) Vec<parse::Device>);
 
 impl Configs {
-    pub(crate) fn find(vendor_id: u16, product_id: u16) -> Result<Option<Self>, ConfigError> {
-        // Config files are in paths::CONFIG_PATH/vendor_id/product_id directory
+    /// Find and read configuration files.
+    ///
+    /// Config files are in `paths::CONFIG_PATH/vendor_id/product_id` and
+    /// `paths::CONFIG_PATH/vendor_id/product_id/revision` directories.
+    /// Those are read if they exist.
+    pub(crate) fn find(
+        vendor_id: u16,
+        product_id: u16,
+        revision: u16,
+    ) -> Result<Option<Self>, ConfigError> {
+        fn get_paths(
+            entries: impl Iterator<Item = io::Result<std::fs::DirEntry>>,
+        ) -> io::Result<Vec<PathBuf>> {
+            entries
+                .filter_map(|entry| match entry {
+                    Ok(entry) => {
+                        let path = entry.path();
+                        if path
+                            .extension()
+                            .and_then(std::ffi::OsStr::to_str)
+                            .map(|ex| ex == "yaml")
+                            .unwrap_or(false)
+                        {
+                            Some(Ok(path))
+                        } else {
+                            None
+                        }
+                    }
+                    Err(error) => Some(Err(error)),
+                })
+                .collect()
+        }
+
+        // First read the entries from the main configuration directory.
         let mut path = PathBuf::from(paths::CONFIG_PATH);
         path.push(format!("{:04x}", vendor_id));
         path.push(format!("{:04x}", product_id));
-        let entries = match read_dir(&path) {
+        let mut paths = get_paths(match read_dir(&path) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
             other => other,
-        }?;
-        let mut paths: Vec<PathBuf> = entries
-            .filter_map(|entry| match entry {
-                Ok(entry) => {
-                    let path = entry.path();
-                    if path
-                        .extension()
-                        .and_then(std::ffi::OsStr::to_str)
-                        .map(|ex| ex == "yaml")
-                        .unwrap_or(false)
-                    {
-                        Some(Ok(path))
-                    } else {
-                        None
-                    }
-                }
-                Err(error) => Some(Err(error)),
-            })
-            .collect::<Result<_, _>>()?;
+        }?)?;
+
+        // Then read also the revision based configuration files, if they are available.
+        path.push(format!("{:04x}", revision));
+        if let Some(entries) = match read_dir(&path) {
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+            Ok(entries) => Ok(Some(entries)),
+        }? {
+            paths.extend(get_paths(entries)?);
+        }
+
+        // Deterministic order based on file name mixing content from both directories and also
+        // allows for xx-name.yaml notation if that is needed.
+        paths.sort_by(|a, b| {
+            // The path construction above guarantees that file name exists.
+            let a = a.file_name().expect("The file name is there");
+            let b = b.file_name().expect("The file name is there");
+            a.cmp(b)
+        });
+
         if paths.is_empty() {
             Ok(None)
         } else {
-            // Deterministic order and also allows xx-name.yaml notation if needed
-            paths.sort();
-
             let mut configs = Configs::default();
             paths
                 .into_iter()

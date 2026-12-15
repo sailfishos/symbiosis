@@ -64,6 +64,8 @@ pub struct Info {
     pub product_website: Option<String>,
     pub leave_power_on: Option<bool>,
     pub power_input_toh: Option<bool>,
+    pub fw_version: Option<String>,
+    pub revision: Option<u16>,
     // Insert any known keys from data before this
     #[serde(flatten)]
     pub extra: BTreeMap<String, ExtraValue>,
@@ -172,6 +174,16 @@ impl Info {
             .remove("PI")
             .map(|value| value.into_bool())
             .transpose()?;
+        let fw_version = payload
+            .remove("FW")
+            .map(|value| value.into_text())
+            .transpose()?;
+        let revision = payload
+            .remove("RE")
+            .map(|value| value.into_integer())
+            .transpose()?
+            .map(u16::try_from)
+            .transpose()?;
 
         Ok(Info {
             vendor_id,
@@ -184,6 +196,8 @@ impl Info {
             vendor_website,
             leave_power_on,
             power_input_toh,
+            fw_version,
+            revision,
             extra: payload
                 .into_iter()
                 .map(|(key, value)| Ok((key, ExtraValue::try_from(value)?)))
@@ -205,6 +219,8 @@ impl Info {
             product_website,
             leave_power_on,
             power_input_toh,
+            fw_version,
+            revision,
             extra,
             ..
         } = self;
@@ -229,8 +245,14 @@ impl Info {
         if let Some(value) = power_input_toh {
             payload.insert("PI".to_owned(), (*value).into());
         }
+        if let Some(value) = fw_version {
+            payload.insert("FW".to_owned(), value.as_str().into());
+        }
+        if let Some(value) = revision {
+            payload.insert("RE".to_owned(), (*value).into());
+        }
         if !payload.is_empty() {
-            // Zero is the only existing version payload schema.
+            // Zero is the only existing version of payload schema.
             payload.insert("SC".to_owned(), 0.into());
         }
 
@@ -283,7 +305,7 @@ impl Info {
 
     /// Read configs for this TOH.
     pub fn read_configs(&self) -> Result<Option<Configs>, ConfigError> {
-        Configs::find(self.vendor_id, self.product_id)
+        Configs::find(self.vendor_id, self.product_id, self.revision.unwrap_or(0))
     }
 
     /// Apply overrides from configs to this `Info` instance.
@@ -311,5 +333,60 @@ mod tests {
         assert_eq!(bytes.len(), 2_usize.pow(16));
         let parsed = Info::parse_from_bytes(&bytes).unwrap();
         assert_eq!(info, parsed);
+    }
+
+    #[test]
+    fn unknown_keys() {
+        let yaml = "vendor_id: 0
+product_id: 50
+vendor_name: Testing
+product_name: Unknown keys
+leave_power_on: true
+some_text: foobar
+some_integer: 42
+another_integer: -100
+a_large_integer: 18446744073709551615
+a_bit_smaller_integer: 9223372036854775807
+very_small_integer: -9223372036854775808
+some_float: 2.05
+big_float: 9007199254740992.0
+small_float: -9007199254740992.0
+some_boolean: true
+another_boolean: false
+a_null_value: null
+";
+        let info: Info = yaml_serde::from_str(yaml).unwrap();
+        assert_eq!(info.vendor_id, 0);
+        assert_eq!(info.product_id, 50);
+        assert_eq!(info.schema_version, None);
+        assert_eq!(info.serial_number, None);
+        assert_eq!(info.vendor_name, Some("Testing".to_owned()));
+        assert_eq!(info.product_name, Some("Unknown keys".to_owned()));
+        assert_eq!(info.vendor_website, None);
+        assert_eq!(info.product_website, None);
+        assert_eq!(info.leave_power_on, Some(true));
+        assert_eq!(info.power_input_toh, None);
+        let expected = [
+            ("some_text", ExtraValue::Text("foobar".to_owned())),
+            ("some_integer", ExtraValue::U64(42)),
+            ("another_integer", ExtraValue::I64(-100)),
+            ("a_large_integer", ExtraValue::U64(18446744073709551615)),
+            (
+                "a_bit_smaller_integer",
+                ExtraValue::U64(9223372036854775807),
+            ),
+            ("very_small_integer", ExtraValue::I64(-9223372036854775808)),
+            ("some_float", ExtraValue::F64(2.05)),
+            ("big_float", ExtraValue::F64(9_007_199_254_740_992.0)),
+            ("small_float", ExtraValue::F64(-9_007_199_254_740_992.0)),
+            ("some_boolean", ExtraValue::Boolean(true)),
+            ("another_boolean", ExtraValue::Boolean(false)),
+            ("a_null_value", ExtraValue::Null),
+        ];
+        assert_eq!(info.extra.len(), expected.len());
+        for (key, value) in expected {
+            let found = info.extra.get(key).unwrap();
+            assert_eq!(found, &value);
+        }
     }
 }

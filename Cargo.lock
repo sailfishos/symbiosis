@@ -1008,13 +1008,14 @@ dependencies = [
 
 [[package]]
 name = "symbiosis"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "argh",
  "async-trait",
  "ciborium",
  "crc32fast",
  "derive_more",
+ "enumflags2",
  "futures",
  "libc",
  "log",

@@ -3,12 +3,13 @@ TOH configuration
 Symbiosis can be configured per TOH with [YAML](https://en.wikipedia.org/wiki/YAML) config files.
 
 Config files are organized under _/usr/share/tohd-1/tohs/_ directory.
-After TOH is successfully detected, symbiosis reads all files ending in _.yaml_ file extension from _/usr/share/tohd-1/tohs/VID/PID/_ directory, where _VID_ is _vendor ID_ and _PID_ is _product ID_ of the detected TOH.
-The files are read in sorted file name order, which allows for example prefixing them with a number.
+After TOH is successfully detected, symbiosis reads all files ending in _.yaml_ file extension from _/usr/share/tohd-1/tohs/VID/PID/_ and _/usr/share/tohd-1/tohs/VID/PID/RE/_ directories, where _VID_ is _vendor ID_, _PID_ is _product ID_ and _RE_ is _revision number_ of the detected TOH.
+The files are read in sorted file name order, which allows for example prefixing them with a number and mixing files from both directories.
 In some cases, later read files can overwrite configuration defined in earlier read files.
 
-Vendor ID and product ID are formatted in lower case hexadecimal format and padded with zero (0) to four characters.
-Thus TOH with vendor ID 1 and product id 49374 would have its configuration read from _/usr/share/tohd-1/tohs/0001/c0de/_.
+Vendor ID, product ID and revision are formatted in lower case hexadecimal format and padded with zero (0) to four characters.
+If revision number is omitted, the value of zero is used instead.
+Thus TOH with vendor ID 1, product id 49374 and no defined revision would have its configuration read from _/usr/share/tohd-1/tohs/0001/c0de/_ and _/usr/share/tohd-1/tohs/0001/c0de/0000/_.
 
 Example configuration
 ---------------------
@@ -60,7 +61,7 @@ Access
 Access control to TOH is provided via `access` object.
 
 This takes two members, `i2c-dev` and `interrupts`, that both take a list of executable paths to allow access for.
-Processes created from `i2c-dev` paths can borrow _i2c-dev character device_ as explained in [Borrowing i2c-dev character device section of the D-Bus interface documentation](dbus_interface.md#borrowing-i2c-dev-character-device).
+Processes created from `i2c-dev` paths can borrow _i2c-dev compatible character device_ as explained in [Borrowing i2c-dev compatible character device section of the D-Bus interface documentation](dbus_interface.md#borrowing-i2c-dev-compatible-character-device).
 Similarly processes created from `interrupts` list's paths can subscribe to TOH generated interrupts as explained in [subscribing to interrupts section of the D-Bus interface documentation](dbus_interface.md#subscribing-to-interrupts).
 If both features are used the in the same process, the executable path must be listed in both members separately.
 
@@ -72,7 +73,7 @@ Defining `name` is optional.
 `address` defines target device address to configure,
 and `name` defines the name to use for the device.
 
-Note that kernel may bind devices to drivers based on `name` and thus it shouldn't be set if TOH is controlled via i2c-dev character device.
+Note that kernel may bind devices to drivers based on `name` and thus it shouldn't be set if TOH is controlled via i2c-dev compatible character device.
 
 System-unit and user-unit
 -------------------------

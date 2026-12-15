@@ -49,6 +49,12 @@ pub trait Toh {
     fn power_input_toh(&self) -> fdo::Result<Optional<bool>>;
 
     #[zbus(property)]
+    fn firmware_version(&self) -> fdo::Result<Optional<String>>;
+
+    #[zbus(property)]
+    fn revision(&self) -> fdo::Result<Optional<u16>>;
+
+    #[zbus(property)]
     fn extra_data(&self) -> fdo::Result<HashMap<String, OwnedValue>>;
 
     /// Borrow i2c-dev access to the I²C bus.

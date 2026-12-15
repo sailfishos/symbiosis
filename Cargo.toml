@@ -1,6 +1,6 @@
 [package]
 name = "symbiosis"
-version = "0.5.0"
+version = "0.5.1"
 license = "BSD-3-Clause"
 edition = "2021"
 # Sailfish 5.2 comes with 1.75.0
@@ -13,6 +13,7 @@ async-trait = "0.1.89"
 ciborium = "0.2.2"
 crc32fast = "1.5.0"
 derive_more = { version = "2.0.1", features = ["from", "into"] }
+enumflags2 = { version = "0.7.12", features = ["std"] }
 futures = { version = "0.3.30", default-features = false, features = ["std"] }
 libc = "0.2.186"
 log = "0.4.33"

@@ -6,7 +6,7 @@
 //!
 //! Uses I²C and GPIO to talk with TOH.
 
-use crate::bus::TohBus;
+use crate::bus::{I2cTarget, I3cTarget, TohBus};
 use crate::id::{AdcValue, Id, TohId};
 use crate::interrupt::{IntState, Interrupt as Int};
 use crate::power::{self, Power, PowerStateRequestError};
@@ -654,18 +654,26 @@ impl Detect for BackCover<state::PresentNoMemoryChip> {
     }
 }
 
+/// Target.
+pub enum Target {
+    /// I²C target.
+    I2c(I2cTarget),
+    /// I3C target.
+    I3c(I3cTarget),
+}
+
 /// Trait for [`enable_target_devices`](Self::enable_target_devices) method.
 pub trait EnableTargetDevices {
     /// Enable target devices from config.
     ///
     /// Consumes the [`Devices`] instance.
-    fn enable_target_devices(&mut self, targets: Devices) -> io::Result<()>;
+    fn enable_target_devices(&mut self, targets: Devices) -> io::Result<Vec<Target>>;
 }
 
 impl<S: state::State + std::marker::Send + state::Identifiable> EnableTargetDevices
     for BackCover<S>
 {
-    fn enable_target_devices(&mut self, targets: Devices) -> io::Result<()> {
+    fn enable_target_devices(&mut self, targets: Devices) -> io::Result<Vec<Target>> {
         // TODO: Load modules for drivers
         let Devices {
             devices,
@@ -690,7 +698,17 @@ impl<S: state::State + std::marker::Send + state::Identifiable> EnableTargetDevi
             self.bus.i3c_bus().daa()?;
         }
 
-        Ok(())
+        let targets = bus
+            .devices()?
+            .map(|result| result.map(Target::I2c))
+            .chain(
+                self.bus
+                    .i3c_bus()
+                    .devices()?
+                    .map(|result| result.map(Target::I3c)),
+            )
+            .collect();
+        targets
     }
 }
 

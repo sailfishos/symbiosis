@@ -9,13 +9,14 @@ use argh::FromArgs;
 use log::{debug, info, warn, LevelFilter};
 use std::convert::Infallible;
 use std::error::Error;
+use std::path::Path;
 use std::time::Duration;
 use symbiosis::{
     back_cover::{
         BackCover, DetectionError, DisableBusPower, EnableTargetDevices, IdentificationError,
         InterruptReceiver, PowerDown, Variant, WaitDisconnect,
     },
-    dbus::server::Toh,
+    dbus::server::{Toh, UnpublishError},
     toh::{Detect, IsPresent, SubscribeInterrupts},
 };
 use systemd_journal_logger::JournalLog;
@@ -27,7 +28,6 @@ use zbus::{fdo::ObjectManager, Connection};
 
 const SERVICE_NAME: &str = "org.sailfishos.tohd1";
 const SERVICE_PATH: &str = "/org/sailfishos/tohd1";
-const TOH_PATH: &str = "/org/sailfishos/tohd1/toh";
 
 /// Error kinds on TOH detection.
 #[derive(Default, PartialEq)]
@@ -236,7 +236,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     // Detection succeeded => reset retry count.
                     last_error.reset();
 
-                    let (units, permissions) = match info.read_configs() {
+                    let (units, inner) = match info.read_configs() {
                         Err(error) => {
                             warn!("Failed to read config: {error}");
                             None
@@ -245,12 +245,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             let (overrides, devices, units, permissions) = configs.split();
                             info.apply_overrides(overrides);
                             // Expose configured target addresses and load drivers.
-                            back_cover.enable_target_devices(devices)?;
-                            Some((units, permissions))
+                            let devices = back_cover.enable_target_devices(devices)?;
+                            Some((units, (permissions, devices)))
                         }
                         Ok(None) => None,
                     }
                     .unzip();
+                    let (permissions, devices) = inner.unzip();
 
                     let receiver = back_cover.subscribe_interrupts().await.expect("Infallible");
 
@@ -264,7 +265,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
                     // Publish TOH on D-Bus before starting services
                     let toh = Toh::new(info, permissions.unwrap_or_default(), receiver);
-                    object_server.at(TOH_PATH, toh).await?;
+                    let handle = toh
+                        .publish(Path::new(SERVICE_PATH), &object_server, devices)
+                        .await?;
 
                     // Wait for disconnect already while starting units
                     let disconnect_future = back_cover.wait_disconnect_boxed();
@@ -284,12 +287,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         units.stop_units().await;
                     }
 
-                    let toh = object_server
-                        .interface::<_, Toh>(TOH_PATH)
-                        .await
-                        .expect("The path exists.");
-
-                    let result = object_server.remove::<Toh, _>(TOH_PATH).await;
+                    let (toh, result) = match handle.unpublish().await {
+                        Ok(toh) => (toh, Ok(())),
+                        Err(UnpublishError(toh, inner)) => (toh, Err(inner)),
+                    };
 
                     // End the borrow and abort watcher if there is any and join background task
                     // handles.

@@ -5,7 +5,8 @@
 //! D-Bus server side stuff.
 
 mod borrow;
+mod device;
 mod subscribe;
 mod toh;
 
-pub use toh::Toh;
+pub use toh::{PublishError, Toh, TohHandle, UnpublishError};

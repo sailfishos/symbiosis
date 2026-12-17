@@ -2,20 +2,86 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-//! D-Bus server side stuff.
+//! Toh inferface.
 
 use super::borrow::*;
+use super::device::DevicesHandle;
 use super::subscribe::*;
 use crate::{
-    back_cover::InterruptReceiver,
+    back_cover::{InterruptReceiver, Target},
     dbus::error::*,
     i2cdev::I2cDev,
     toh::{config::Permissions, Info},
 };
 use std::collections::HashMap;
 use std::os::fd::AsFd;
-use zbus::{fdo::DBusProxy, interface, message::Header, Connection};
+use std::path::Path;
+use thiserror::Error;
+use zbus::{fdo::DBusProxy, interface, message::Header, Connection, InterfaceRef, ObjectServer};
 use zvariant::{Fd, Optional, OwnedValue};
+
+/// Publish error.
+#[derive(Debug, Error)]
+pub enum PublishError {
+    #[error("IO error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("ZBus error: {0}")]
+    ZBus(#[from] zbus::Error),
+}
+
+/// Unpublish error.
+#[derive(Error)]
+#[error("Unpublishing error: {1}")]
+pub struct UnpublishError(pub InterfaceRef<Toh>, pub Box<zbus::Error>);
+
+impl std::fmt::Debug for UnpublishError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> Result<(), std::fmt::Error> {
+        f.debug_tuple("UnpublishError")
+            .field(&"Toh")
+            .field(&self.1)
+            .finish()
+    }
+}
+
+/// Handle to unpublish [`Toh`] and devices from D-Bus.
+pub struct TohHandle<'path, 'os> {
+    base_path: &'path Path,
+    object_server: &'os ObjectServer,
+    devices: Option<DevicesHandle>,
+}
+
+impl<'path, 'os> TohHandle<'path, 'os> {
+    /// Unpublish [`Toh`] on D-Bus.
+    ///
+    /// Panics if [`Toh`] has been removed from the bus some other way.
+    pub async fn unpublish(self) -> std::result::Result<InterfaceRef<Toh>, UnpublishError> {
+        let path = self.base_path.join("toh");
+        let toh = self
+            .object_server
+            .interface::<_, Toh>(path.as_os_str().as_encoded_bytes())
+            .await
+            .expect("The path exists.");
+
+        // Unpublish all and then handle errors.
+        let devices_result = match self.devices {
+            Some(devices) => {
+                devices
+                    .unpublish(self.object_server, &self.base_path.join("bus"))
+                    .await
+            }
+            None => Ok(()),
+        };
+        match self
+            .object_server
+            .remove::<Toh, _>(path.as_os_str().as_encoded_bytes())
+            .await
+            .and(devices_result)
+        {
+            Ok(_) => Ok(toh),
+            Err(error) => Err(UnpublishError(toh, Box::new(error))),
+        }
+    }
+}
 
 /// Representation of TOH on D-Bus.
 pub struct Toh {
@@ -26,7 +92,7 @@ pub struct Toh {
 }
 
 impl Toh {
-    /// Create new representation from TOH info.
+    /// Create new representation from [TOH info](`Info`).
     pub fn new(info: Info, permissions: Permissions, receiver: InterruptReceiver) -> Self {
         Self {
             info,
@@ -48,7 +114,7 @@ impl Toh {
         self.subscribers.abort().await;
     }
 
-    /// Finish all work on TOH.
+    /// Finish all work on [`Toh`].
     ///
     /// Abort watcher, end loan and join handler tasks.
     ///
@@ -56,6 +122,28 @@ impl Toh {
     pub async fn finish(&mut self) {
         self.abort_watcher().await;
         self.abort_subscribers().await;
+    }
+
+    /// Publish [`Toh`] on D-Bus.
+    pub async fn publish<'path, 'os>(
+        self,
+        base_path: &'path Path,
+        object_server: &'os ObjectServer,
+        targets: Option<Vec<Target>>,
+    ) -> std::result::Result<TohHandle<'path, 'os>, PublishError> {
+        object_server
+            .at(base_path.join("toh").as_os_str().as_encoded_bytes(), self)
+            .await?;
+        let devices = if let Some(targets) = targets {
+            Some(DevicesHandle::publish(targets, object_server, &base_path.join("bus")).await?)
+        } else {
+            None
+        };
+        Ok(TohHandle {
+            base_path,
+            object_server,
+            devices,
+        })
     }
 
     async fn lend_i2c_dev(

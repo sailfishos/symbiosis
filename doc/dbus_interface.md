@@ -103,3 +103,33 @@ It also does not notify of any interrupts that happened before subscribing.
 Generally TOH should hold interrupt line high only when it wants to inform device side service that there is data to read.
 They must not send interrupts until TOH has been detected since that can interfere with TOH detection.
 Thus it is recommended that the controlling service will communicate with TOH after subscribing to interrupts clearing any previous interrupts and allowing any future interrupts to occur.
+
+Listing targets
+---------------
+It is possible to find out what target addresses are exposed on the bus with D-Bus.
+All configured devices for I²C and I3C are presented as D-Bus objects under _/org/sailfishos/tohd1/bus_.
+This is particularly important for I3C where devices have dynamically assigned target addresses.
+
+I²C devices are presented on _/org/sailfishos/tohd1/bus/i2c/<address>_ paths where _<address>_ is device's target address in four digit hexadecimal format.
+I3C devices are presented on _/org/sailfishos/tohd1/bus/i3c/<address>_ paths where _<address>_ is device's dynamic target address in four digit hexadecimal format.
+Use `org.freedesktop.DBus.ObjectManager` interface on _/org/sailfishos/tohd1_ to obtain a list of these devices.
+
+### I²C devices
+I²C devices have `org.sailfishos.tohd1.I2cDevice` interface that exposes two properties that show the device's target address and given name.
+These values come from the configuration.
+
+| Property  | Description             |
+|-----------|-------------------------|
+| `Address` | Device target address.  |
+| `Name`    | Device name for kernel. |
+
+### I3C devices
+I3C devices have `org.sailfishos.tohd1.I3cDevice` interface that exposes not only devices dynamic target address but also their provisional ID and BCR and DCR register values.
+Those allow determining the device and its address to communicate with.
+
+| Property          | Description                                                                     |
+|-------------------|---------------------------------------------------------------------------------|
+| `Bcr`             | Bus Characterization Register value.                                            |
+| `Dcr`             | Device Characterization Register value.                                         |
+| `DynamicAddress`  | Dynamic target address for the device. Use this to communicate with the device. |
+| `ProvisionalId`   | Provisional ID of the device.                                                   |

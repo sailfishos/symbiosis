@@ -708,6 +708,7 @@ impl<S: state::State + std::marker::Send + state::Identifiable> EnableTargetDevi
                     .map(|result| result.map(Target::I3c)),
             )
             .collect();
+        // XXX: Should we sort this?
         targets
     }
 }

@@ -5,7 +5,12 @@
 //! Access to TOH through `org.sailfishos.tohd1`.
 
 use super::*;
-use crate::{dbus::TohProxy, errors::ExtraValueConversionError, i2cdev::I2cDev, power::Power};
+use crate::{
+    dbus::{I2cDeviceProxy, I3cDeviceProxy, TohProxy},
+    errors::ExtraValueConversionError,
+    i2cdev::I2cDev,
+    power::Power,
+};
 use async_trait::async_trait;
 use futures::future::BoxFuture;
 use std::collections::BTreeMap;
@@ -15,9 +20,10 @@ use std::os::unix::net::UnixStream as StdUnixStream;
 use thiserror::Error;
 use tokio::net::UnixStream;
 use zbus::{
-    fdo::{Error as DBusError, PeerProxy},
+    fdo::{Error as DBusError, ObjectManagerProxy, PeerProxy},
     Connection,
 };
+use zvariant::OwnedObjectPath;
 
 /// Common error.
 #[derive(Debug, Error)]
@@ -108,6 +114,30 @@ impl<T> From<(ReturnError, T)> for AccessError<T> {
     }
 }
 
+/// Target device on bus.
+#[derive(Debug)]
+pub struct Target<'conn> {
+    object_path: OwnedObjectPath,
+    connection: &'conn Connection,
+}
+
+// XXX: Make these return Option: has interface -> Some, no interface -> None
+impl<'conn> Target<'conn> {
+    pub async fn i2c_device<'a>(&'a self) -> zbus::Result<I2cDeviceProxy<'a>> {
+        I2cDeviceProxy::builder(self.connection)
+            .path(&self.object_path)?
+            .build()
+            .await
+    }
+
+    pub async fn i3c_device(&self) -> zbus::Result<I3cDeviceProxy<'_>> {
+        I3cDeviceProxy::builder(self.connection)
+            .path(&self.object_path)?
+            .build()
+            .await
+    }
+}
+
 /// Client side implementation.
 ///
 /// Uses D-Bus to communicate with TOH daemon.
@@ -166,6 +196,32 @@ impl<'proxy> Toh<'proxy> {
         } else {
             Ok(result)
         }
+    }
+
+    /// List targets on TOH bus.
+    pub async fn list_targets(&self) -> zbus::fdo::Result<Vec<Target<'_>>> {
+        let connection = self.toh.as_ref().connection();
+        let proxy = ObjectManagerProxy::new(
+            connection,
+            self.toh.as_ref().destination().clone().into_owned(),
+            "/org/sailfishos/toh1",
+        )
+        .await?;
+        Ok(proxy
+            .get_managed_objects()
+            .await?
+            .keys()
+            .filter(|object_path| {
+                object_path.len() == "/org/sailfishos/toh1/bus/i2c/0000".len()
+                    && (object_path.starts_with("/org/sailfishos/toh1/bus/i2c/")
+                        || object_path.starts_with("/org/sailfishos/toh1/bus/i3c/"))
+            })
+            .cloned()
+            .map(|object_path| Target {
+                object_path,
+                connection,
+            })
+            .collect())
     }
 
     async fn fetch_info(&self) -> Result<Info, FetchingInfoError> {

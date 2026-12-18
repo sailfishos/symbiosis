@@ -131,6 +131,7 @@ impl Toh {
         object_server: &'os ObjectServer,
         targets: Option<Vec<Target>>,
     ) -> std::result::Result<TohHandle<'path, 'os>, PublishError> {
+        // XXX: Check if all the targets appear at once
         object_server
             .at(base_path.join("toh").as_os_str().as_encoded_bytes(), self)
             .await?;

@@ -91,3 +91,35 @@ pub trait Toh {
     /// callers.
     fn subscribe_interrupts(&mut self) -> Result<OwnedFd, SubscribeError>;
 }
+
+/// Proxy trait for `org.sailfishos.tohd1.I2cDevice` interface.
+#[proxy(
+    interface = "org.sailfishos.tohd1.I2cDevice",
+    default_service = "org.sailfishos.tohd1"
+)]
+pub trait I2cDevice {
+    #[zbus(property)]
+    fn address(&self) -> fdo::Result<u8>;
+
+    #[zbus(property)]
+    fn name(&self) -> fdo::Result<String>;
+}
+
+/// Proxy trait for `org.sailfishos.tohd1.I3cDevice` interface.
+#[proxy(
+    interface = "org.sailfishos.tohd1.I3cDevice",
+    default_service = "org.sailfishos.tohd1"
+)]
+pub trait I3cDevice {
+    #[zbus(property)]
+    fn dynamic_address(&self) -> fdo::Result<u8>;
+
+    #[zbus(property)]
+    fn bcr(&self) -> fdo::Result<u8>;
+
+    #[zbus(property)]
+    fn dcr(&self) -> fdo::Result<u8>;
+
+    #[zbus(property)]
+    fn provisional_id(&self) -> fdo::Result<u64>;
+}

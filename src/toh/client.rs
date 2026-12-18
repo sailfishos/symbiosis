@@ -5,7 +5,12 @@
 //! Access to TOH through `org.sailfishos.tohd1`.
 
 use super::*;
-use crate::{dbus::TohProxy, errors::ExtraValueConversionError, i2cdev::I2cDev, power::Power};
+use crate::{
+    dbus::{I2cDeviceProxy, I3cDeviceProxy, TohProxy},
+    errors::ExtraValueConversionError,
+    i2cdev::I2cDev,
+    power::Power,
+};
 use async_trait::async_trait;
 use futures::future::BoxFuture;
 use std::collections::BTreeMap;
@@ -15,9 +20,10 @@ use std::os::unix::net::UnixStream as StdUnixStream;
 use thiserror::Error;
 use tokio::net::UnixStream;
 use zbus::{
-    fdo::{Error as DBusError, PeerProxy},
+    fdo::{Error as DBusError, ObjectManagerProxy, PeerProxy},
     Connection,
 };
+use zvariant::OwnedObjectPath;
 
 /// Common error.
 #[derive(Debug, Error)]
@@ -108,6 +114,45 @@ impl<T> From<(ReturnError, T)> for AccessError<T> {
     }
 }
 
+/// Target device on bus.
+#[derive(Debug)]
+pub struct Target<'conn> {
+    object_path: OwnedObjectPath,
+    connection: &'conn Connection,
+}
+
+impl<'conn> Target<'conn> {
+    /// Return the proxy for `org.sailfishos.tohd1.I2cDevice` interface.
+    ///
+    /// Returns `None` if the target is not I²C target.
+    pub async fn i2c_device(&self) -> Result<Option<I2cDeviceProxy<'_>>, zbus::Error> {
+        match I2cDeviceProxy::builder(self.connection)
+            .path(&self.object_path)?
+            .build()
+            .await
+        {
+            Ok(proxy) => Ok(Some(proxy)),
+            Err(zbus::Error::InterfaceNotFound) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Return the proxy for `org.sailfishos.tohd1.I2cDevice` interface.
+    ///
+    /// Returns `None` if the target is not I3C target.
+    pub async fn i3c_device(&self) -> Result<Option<I3cDeviceProxy<'_>>, zbus::Error> {
+        match I3cDeviceProxy::builder(self.connection)
+            .path(&self.object_path)?
+            .build()
+            .await
+        {
+            Ok(proxy) => Ok(Some(proxy)),
+            Err(zbus::Error::InterfaceNotFound) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+}
+
 /// Client side implementation.
 ///
 /// Uses D-Bus to communicate with TOH daemon.
@@ -166,6 +211,38 @@ impl<'proxy> Toh<'proxy> {
         } else {
             Ok(result)
         }
+    }
+
+    /// List targets on TOH bus.
+    pub async fn list_targets(&self) -> Result<Vec<Target<'_>>, DBusError> {
+        let connection = self.toh.as_ref().connection();
+        let proxy = ObjectManagerProxy::new(
+            connection,
+            self.toh.as_ref().destination().clone().into_owned(),
+            "/org/sailfishos/tohd1",
+        )
+        .await?;
+        let mut targets: Vec<_> = proxy
+            .get_managed_objects()
+            .await?
+            .keys()
+            .filter(|object_path| {
+                object_path.len() == "/org/sailfishos/tohd1/bus/i2c/0000".len()
+                    && (object_path.starts_with("/org/sailfishos/tohd1/bus/i2c/")
+                        || object_path.starts_with("/org/sailfishos/tohd1/bus/i3c/"))
+            })
+            .cloned()
+            .map(|object_path| Target {
+                object_path,
+                connection,
+            })
+            .collect();
+        targets.sort_by(|a, b| {
+            let (_, a) = a.object_path.rsplit_once('/').expect("'/' is there");
+            let (_, b) = b.object_path.rsplit_once('/').expect("'/' is there");
+            a.cmp(b)
+        });
+        Ok(targets)
     }
 
     async fn fetch_info(&self) -> Result<Info, FetchingInfoError> {

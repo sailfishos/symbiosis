@@ -5,7 +5,11 @@
 //! TOH daemon for detecting presence, fetching and publishing info, and starting and stopping
 //! services.
 
+mod service;
+
+use crate::service::Service;
 use argh::FromArgs;
+use futures::future;
 use log::{debug, info, warn, LevelFilter};
 use std::convert::Infallible;
 use std::error::Error;
@@ -20,7 +24,7 @@ use symbiosis::{
 };
 use systemd_journal_logger::JournalLog;
 use tokio::{
-    join,
+    join, select,
     time::{sleep, timeout},
 };
 use zbus::{fdo::ObjectManager, Connection};
@@ -166,6 +170,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let connection = Connection::system().await?;
     let object_server = connection.object_server();
+    let (service, mut reload_waiter) = Service::new();
+    object_server.at(SERVICE_PATH, service).await?;
     object_server.at(SERVICE_PATH, ObjectManager).await?;
     connection
         .request_name(SERVICE_NAME)
@@ -189,6 +195,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut last_error = LastError::default();
 
     loop {
+        // Ensure that we either succeed or fail existing reloads.
+        let mut reloads = reload_waiter.take_reloads();
+
         let mut back_cover = BackCover::new()?;
         if toh_already_present {
             // Checking (again) if TOH is there. Error cases end up here and usually we loop again
@@ -198,7 +207,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
         if !toh_already_present {
             debug!("Looking for TOH");
         }
-        let back_cover = back_cover.wait_connect().await?;
+        let back_cover = select! {
+            back_cover = back_cover.wait_connect() => { back_cover }
+            _ = reload_waiter.wait_not_present() => { continue; }
+        }?;
         debug!("TOH connected");
         let detect: Option<Box<dyn BackCoverDetect>> = match back_cover.power_up().await {
             Ok(Variant::With256BBlocks(back_cover)) => {
@@ -266,8 +278,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     let toh = Toh::new(info, permissions.unwrap_or_default(), receiver);
                     object_server.at(TOH_PATH, toh).await?;
 
+                    // Solve any pending reloads.
+                    reloads.solve();
+
+                    let wait_reload = std::pin::pin!(reload_waiter.wait());
+
                     // Wait for disconnect already while starting units
-                    let disconnect_future = back_cover.wait_disconnect_boxed();
+                    let disconnect_future =
+                        future::select(back_cover.wait_disconnect_boxed(), wait_reload);
                     let (disconnect_result, units) = if let Some(units) = units {
                         let (result, units) = join!(
                             disconnect_future,
@@ -277,6 +295,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         (result, Some(units))
                     } else {
                         (disconnect_future.await, None)
+                    };
+                    let disconnect_result = match disconnect_result {
+                        future::Either::Left((result, _)) => result.map(|_| ()),
+                        future::Either::Right(_) => {
+                            // "Disconnect" was caused by a reload, it's a success.
+                            Ok(())
+                        }
                     };
 
                     // Stop units if something goes wrong before returning results.
@@ -319,14 +344,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
             // Retry count reached, wait that TOH is disconnected before continuing.
             warn!("Retry count reached, waiting for TOH to be disconnected");
             last_error.reset();
-            back_cover.wait_disconnect().await?;
+            select! {
+                result = back_cover.wait_disconnect() => { result }
+                _ = reload_waiter.wait() => { continue; }
+            }?;
             debug!("TOH disconnected, continuing");
         } else {
             // In case there was an error sleep for a second or until TOH is disconnected.
-            timeout(Duration::from_secs(1), back_cover.wait_disconnect())
-                .await
-                .ok()
-                .transpose()?;
+            let disconnect_future = timeout(Duration::from_secs(1), back_cover.wait_disconnect());
+            select! {
+                result = disconnect_future => { result }
+                _ = reload_waiter.wait() => { continue; }
+            }
+            .ok()
+            .transpose()?;
         }
     }
 }

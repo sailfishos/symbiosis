@@ -9,7 +9,7 @@
 %endif
 
 Name:           symbiosis
-Version:        0.5.1
+Version:        0.5.2
 Release:        0
 Summary:        Sailfish next generation TOHD
 
@@ -151,7 +151,7 @@ install -D -m0644 examples/interrupt/interrupt.yaml %{buildroot}%{tohdatadir}/ex
 
 %post
 systemctl daemon-reload || :
-systemctl reload-or-try-restart %{name}.service || :
+systemctl try-restart %{name}.service || :
 
 %postun
 systemctl daemon-reload || :

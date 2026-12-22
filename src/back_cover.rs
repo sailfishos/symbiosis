@@ -7,17 +7,23 @@
 //! Uses I²C and GPIO to talk with TOH.
 
 use crate::bus::TohBus;
-use crate::id::{AdcValue, Id, TohId};
+use crate::id::{AdcValue, Id, TohId, ADC_INTERVAL};
 use crate::interrupt::{IntState, Interrupt as Int};
 use crate::power::{self, Power, PowerStateRequestError};
 use crate::toh::*;
 use async_trait::async_trait;
+use futures::future;
 use std::convert::Infallible;
 use std::io::{self, Read, Write};
 use std::marker::PhantomData;
-use std::time::Duration;
+use std::pin::pin;
+use std::time::Instant;
 use thiserror::Error;
-use tokio::{sync::watch, time::timeout};
+use tokio::{
+    select,
+    sync::watch,
+    time::{sleep, sleep_until},
+};
 
 // Re-export for backwards compatibility.
 pub use crate::id::AdcReadError;
@@ -234,6 +240,38 @@ where
             TohId::NotPresent => false,
         })
     }
+
+    /// Check whether the expected ID resistor is found but keep trying until the ADC values are
+    /// consistent.
+    ///
+    /// This borrows [`Id`] directly so it can be used in a future while borrowing other parts of
+    /// [`Self`].
+    ///
+    /// See also [`is_expected_id_resistor_present`](Self::is_expected_id_resistor_present).
+    async fn check_id_pin_for_expected_resistor(id: &mut Id) -> io::Result<bool> {
+        use id::IdResistor;
+        if matches!(Self::ID, TohId::NotPresent) {
+            Ok(false)
+        } else {
+            loop {
+                let deadline = Instant::now() + (ADC_INTERVAL * 5);
+                let value = match id.read_with_tolerance(ACCEPTED_ADC_DIFFERENCE).await {
+                    Ok(value) => value,
+                    Err(AdcReadError::Inconsistent) => {
+                        // Wait a bit more until reading the ADC again.
+                        sleep_until(deadline.into()).await;
+                        continue;
+                    }
+                    Err(AdcReadError::Io(error)) => return Err(error),
+                };
+                return Ok(match Self::ID {
+                    TohId::R6k2 | TohId::R10k | TohId::R15k => value.identify() == Self::ID,
+                    TohId::Unknown => value.is_toh_present(),
+                    TohId::NotPresent => unreachable!(),
+                });
+            }
+        }
+    }
 }
 
 impl BackCover<state::Attached> {
@@ -416,39 +454,58 @@ where
     BackCover<S>: id::IdResistor,
 {
     async fn wait_disconnect(mut self) -> io::Result<BackCover<state::Detached>> {
-        loop {
-            self.int.watch(IntState::High).await?;
-            // Check that the cover was actually removed by reading ADC one more time.
-            // If ID pin happens to get disconnected only after this check, we will anyway loop back
-            // over, read INT pin one more time and check ID pin again.
-            if !self.is_expected_id_resistor_present()? {
-                // TOH is disconnected
-                break;
-            } else {
-                // Tell any receivers that we got an interrupt.
-                let _ = self.channel.send(Interrupt);
-                // Wait until interrupt is cleared or TOH is removed (periodic ADC checks).
-                while self.id.read()?.is_toh_present() {
-                    if timeout(Duration::from_millis(500), self.int.watch(IntState::Low))
-                        .await
-                        .ok()
-                        .transpose()?
-                        .is_some()
-                    {
-                        // INT is low again => interrupt was cleared
-                        break;
-                    }
-                }
-            }
-        }
         let BackCover {
-            id,
-            int,
+            mut id,
+            mut int,
             pwr,
             mut bus,
             channel,
             ..
         } = self;
+        'disconnect: loop {
+            int.watch(IntState::High).await?;
+
+            // Tell any receivers that we got an interrupt.
+            let _ = channel.send(Interrupt);
+
+            // Check that if the cover was actually removed by reading ADC a few more times.
+            // If INT becomes low again during that time, then it must have been TOH interrupt and
+            // we can continue since INT will stay high if there is no TOH. The checks try to make
+            // sure we are not detecting disconnect if user the cover happens to flex a little bit.
+            // This select is biased so that we prefer the low INT pin state over detecting
+            // disconnect as that should be a sure way to tell that the cover is still there.
+            let mut second = false;
+            while select! {
+                biased;
+
+                result = int.watch(IntState::Low) => {
+                    result?;
+                    // INT is low again => interrupt was cleared and TOH is still present.
+                    false
+                }
+
+                present = Self::check_id_pin_for_expected_resistor(&mut id) => {
+                    if present? {
+                        // ID pin is still connected so this was an interrupt and we should keep
+                        // waiting until interrupt is cleared or TOH is removed.
+                        second = false;
+                    } else {
+                        if !second {
+                            second = true;
+                        } else {
+                            // TOH is disconnected.
+                            break 'disconnect;
+                        }
+                    }
+                    true
+                }
+            } {
+                // Just to ensure we are not reading the ADC too often and we still catch INT low.
+                let int_future = pin!(int.watch(IntState::Low));
+                let tick_future = pin!(sleep(ADC_INTERVAL));
+                future::select(int_future, tick_future).await;
+            }
+        }
         bus.revoke()?;
         bus.i2c_bus()?.remove_all_targets()?;
         Ok(BackCover {

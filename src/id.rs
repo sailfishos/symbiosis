@@ -12,6 +12,7 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::time::{interval, MissedTickBehavior};
 
+pub(crate) const ADC_INTERVAL: Duration = Duration::from_millis(100);
 const ADC_PATH: &str = "/sys/devices/platform/toh_connector/id_voltage_mv";
 
 /// Identified TOH types according to read ADC value.
@@ -114,7 +115,7 @@ impl Id {
     /// of the minimum and maximum values.
     pub async fn read_with_tolerance(&mut self, tolerance: f64) -> Result<AdcValue, AdcReadError> {
         let mut values = [AdcValue::default(); 5];
-        let mut interval = interval(Duration::from_millis(100));
+        let mut interval = interval(ADC_INTERVAL);
         interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
         for value in &mut values {
             interval.tick().await;

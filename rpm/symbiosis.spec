@@ -151,7 +151,7 @@ install -D -m0644 examples/interrupt/interrupt.yaml %{buildroot}%{tohdatadir}/ex
 
 %post
 systemctl daemon-reload || :
-systemctl reload-or-try-restart %{name}.service || :
+systemctl try-restart %{name}.service || :
 
 %postun
 systemctl daemon-reload || :

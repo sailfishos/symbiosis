@@ -9,6 +9,7 @@ Description=TOH daemon
 Type=dbus
 BusName=org.sailfishos.tohd1
 ExecStart=/usr/bin/symbiosis
+ExecReload=/usr/bin/busctl call org.sailfishos.tohd1 /org/sailfishos/tohd1 org.sailfishos.tohd1.Service Reload
 Restart=on-failure
 RestartSec=10s
 

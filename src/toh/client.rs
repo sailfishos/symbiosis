@@ -138,12 +138,14 @@ impl<'conn> Target<'conn> {
             .await
         {
             Ok(proxy) => Ok(Some(proxy)),
-            Err(zbus::Error::InterfaceNotFound) => Ok(None),
+            Err(zbus::Error::FDO(error)) if matches!(*error, DBusError::UnknownInterface(_)) => {
+                Ok(None)
+            }
             Err(error) => Err(error),
         }
     }
 
-    /// Return the proxy for `org.sailfishos.tohd1.I2cDevice` interface.
+    /// Return the proxy for `org.sailfishos.tohd1.I3cDevice` interface.
     ///
     /// Returns `None` if the target is not I3C target.
     pub async fn i3c_device(&self) -> Result<Option<I3cDeviceProxy<'_>>, zbus::Error> {
@@ -153,7 +155,9 @@ impl<'conn> Target<'conn> {
             .await
         {
             Ok(proxy) => Ok(Some(proxy)),
-            Err(zbus::Error::InterfaceNotFound) => Ok(None),
+            Err(zbus::Error::FDO(error)) if matches!(*error, DBusError::UnknownInterface(_)) => {
+                Ok(None)
+            }
             Err(error) => Err(error),
         }
     }

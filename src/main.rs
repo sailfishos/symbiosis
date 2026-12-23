@@ -312,9 +312,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         units.stop_units().await;
                     }
 
-                    let (toh, result) = match handle.unpublish().await {
+                    let (toh, unpublish_result) = match handle.unpublish().await {
                         Ok(toh) => (toh, Ok(())),
-                        Err(UnpublishError(toh, inner)) => (toh, Err(inner)),
+                        Err(UnpublishError(toh, inner)) => {
+                            log::error!("Failed in unpublish: {inner}");
+                            (toh, Err(inner))
+                        }
                     };
 
                     // End the borrow and abort watcher if there is any and join background task
@@ -323,7 +326,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
                     // Now that the TOH is handled, let's return errors if there are any.
                     disconnect_result?;
-                    result?;
+                    unpublish_result?;
                 }
                 Ok(None) => {
                     // TOH was removed. Let's reset retry count and loop back.

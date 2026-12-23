@@ -17,10 +17,10 @@ use std::io::{self, Read, Write};
 use std::marker::PhantomData;
 use std::time::Duration;
 use thiserror::Error;
-use tokio::{
-    sync::watch,
-    time::{interval, timeout, MissedTickBehavior},
-};
+use tokio::{sync::watch, time::timeout};
+
+// Re-export for backwards compatibility.
+pub use crate::id::AdcReadError;
 
 // Difference that is considered acceptable for attached TOH ID pin ADC values.
 const ACCEPTED_ADC_DIFFERENCE: f64 = 0.005; // 0.5 %
@@ -306,17 +306,6 @@ impl BackCover<state::Attached> {
     }
 }
 
-/// Error during reading ADC multiple times.
-#[derive(Debug, Error)]
-pub enum AdcReadError {
-    /// IO error while reading ADC.
-    #[error("IO error: {0}")]
-    Io(#[from] io::Error),
-    /// Inconsistent results.
-    #[error("Inconsistent readings")]
-    Inconsistent,
-}
-
 impl<P: state::State + std::marker::Send> BackCover<P> {
     /// Read int state.
     pub fn read_int_state(&mut self) -> io::Result<IntState> {
@@ -329,22 +318,7 @@ impl<P: state::State + std::marker::Send> BackCover<P> {
     ///
     /// If the ADC does not give consistent values, this returns an error.
     pub async fn read_adc(&mut self) -> Result<AdcValue, AdcReadError> {
-        let mut values = [AdcValue::default(); 5];
-        let mut interval = interval(Duration::from_millis(100));
-        interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
-        for value in &mut values {
-            interval.tick().await;
-            *value = self.id.read()?;
-        }
-        log::debug!("ADC readings: {values:?}");
-        values.sort();
-        let [min, _, median, _, max] = values;
-        // If minimum and maximum differ too much, we consider ADC readings inconsistent.
-        if f64::from(max - min) / f64::from(median) > ACCEPTED_ADC_DIFFERENCE {
-            Err(AdcReadError::Inconsistent)
-        } else {
-            Ok(median)
-        }
+        self.id.read_with_tolerance(ACCEPTED_ADC_DIFFERENCE).await
     }
 }
 

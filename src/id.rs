@@ -8,6 +8,9 @@ use crate::attr::{Attribute, Read};
 use derive_more::Into;
 use std::io::{self, ErrorKind};
 use std::ops::Sub;
+use std::time::Duration;
+use thiserror::Error;
+use tokio::time::{interval, MissedTickBehavior};
 
 const ADC_PATH: &str = "/sys/devices/platform/toh_connector/id_voltage_mv";
 
@@ -66,6 +69,17 @@ impl Sub for AdcValue {
     }
 }
 
+/// Error during reading ADC multiple times.
+#[derive(Debug, Error)]
+pub enum AdcReadError {
+    /// IO error while reading ADC.
+    #[error("IO error: {0}")]
+    Io(#[from] io::Error),
+    /// Inconsistent results.
+    #[error("Inconsistent readings")]
+    Inconsistent,
+}
+
 /// ID pin state.
 pub struct Id {
     attr: Attribute<Read>,
@@ -90,5 +104,30 @@ impl Id {
                 .parse::<u16>()
                 .map_err(|err| io::Error::new(ErrorKind::InvalidData, err.to_string()))?,
         ))
+    }
+
+    /// Reads the ID pin state multiple times and return the median value.
+    ///
+    /// If the ADC does not give consistent values, this returns an error.
+    ///
+    /// The tolerance is defined as fraction of the median value and is compared to the difference
+    /// of the minimum and maximum values.
+    pub async fn read_with_tolerance(&mut self, tolerance: f64) -> Result<AdcValue, AdcReadError> {
+        let mut values = [AdcValue::default(); 5];
+        let mut interval = interval(Duration::from_millis(100));
+        interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        for value in &mut values {
+            interval.tick().await;
+            *value = self.read()?;
+        }
+        log::debug!("ADC readings: {values:?}");
+        values.sort();
+        let [min, _, median, _, max] = values;
+        // If minimum and maximum differ too much, we consider ADC readings inconsistent.
+        if f64::from(max - min) / f64::from(median) > tolerance {
+            Err(AdcReadError::Inconsistent)
+        } else {
+            Ok(median)
+        }
     }
 }

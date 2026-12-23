@@ -121,6 +121,12 @@ pub struct Target<'conn> {
     connection: &'conn Connection,
 }
 
+impl<'conn> std::fmt::Display for Target<'conn> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Target at {}", self.object_path)
+    }
+}
+
 impl<'conn> Target<'conn> {
     /// Return the proxy for `org.sailfishos.tohd1.I2cDevice` interface.
     ///

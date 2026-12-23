@@ -10,7 +10,7 @@ use crate::{
     bus::{I2cTarget, I3cTarget},
 };
 use enumflags2::{bitflags, BitFlags};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use zbus::{
     fdo::{Error, Result},
     interface, ObjectServer,
@@ -92,6 +92,23 @@ enum Interface {
     I3cDevice,
 }
 
+trait DevicePath {
+    fn path(&self, base_path: &Path, address: u8) -> PathBuf;
+}
+
+impl DevicePath for BitFlags<Interface> {
+    fn path(&self, base_path: &Path, address: u8) -> PathBuf {
+        let address = format!("{:04x}", address);
+        if self.contains(Interface::I2cDevice) {
+            base_path.join("i2c").join(address)
+        } else if self.contains(Interface::I3cDevice) {
+            base_path.join("i3c").join(address)
+        } else {
+            panic!("The device does not have I2cDevice or I3cDevice");
+        }
+    }
+}
+
 /// Handle for published devices.
 #[derive(Debug)]
 pub(crate) struct DevicesHandle {
@@ -110,10 +127,10 @@ impl DevicesHandle {
             match target {
                 Target::I2c(target) => {
                     let mut interfaces = BitFlags::default();
-                    let address = target.address;
-                    let path = base_path.join("i2c").join(format!("{:04x}", address));
-                    let dev = I2cDevice::new(target);
                     interfaces.insert(Interface::I2cDevice);
+                    let address = target.address;
+                    let path = interfaces.path(base_path, address);
+                    let dev = I2cDevice::new(target);
                     object_server
                         .at(path.as_os_str().as_encoded_bytes(), dev)
                         .await?;
@@ -121,10 +138,10 @@ impl DevicesHandle {
                 }
                 Target::I3c(target) => {
                     let mut interfaces = BitFlags::default();
-                    let address = target.dynamic_address()?;
-                    let path = base_path.join("i3c").join(format!("{:04x}", address));
-                    let dev = I3cDevice::new(target);
                     interfaces.insert(Interface::I3cDevice);
+                    let address = target.dynamic_address()?;
+                    let path = interfaces.path(base_path, address);
+                    let dev = I3cDevice::new(target);
                     object_server
                         .at(path.as_os_str().as_encoded_bytes(), dev)
                         .await?;
@@ -146,7 +163,7 @@ impl DevicesHandle {
     ) -> zbus::Result<()> {
         let mut results = Vec::new();
         for (interfaces, address) in self.devices.into_iter() {
-            let path = base_path.join(format!("{:04x}", address));
+            let path = interfaces.path(base_path, address);
             for interface in interfaces.iter() {
                 match interface {
                     Interface::I2cDevice => results.push(

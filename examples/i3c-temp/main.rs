@@ -77,33 +77,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut target_to_use = None;
                 let targets = toh.list_targets().await?;
                 for target in targets {
+                    if args.verbose {
+                        println!("{target}");
+                    }
                     if let Some(device) = target.i3c_device().await? {
-                        if let Ok(pid) = device.provisional_id().await {
-                            if pid == PID_TEMPLATE | u64::from(required) {
-                                if let Ok(dynamic_address) = device.dynamic_address().await {
-                                    if args.verbose {
-                                        println!("Found I3C sensor with dynamic address: {dynamic_address:04x}");
+                        match device.provisional_id().await {
+                            Ok(pid) => {
+                                if pid == PID_TEMPLATE | u64::from(required) {
+                                    match device.dynamic_address().await {
+                                        Ok(dynamic_address) => {
+                                            if args.verbose {
+                                                println!("Found I3C sensor with dynamic address: {dynamic_address:04x}");
+                                            }
+                                            target_to_use = Some((true, dynamic_address));
+                                            break;
+                                        }
+                                        Err(error) => {
+                                            println!(
+                                                "Failed to dynamic address for {pid:012x}: {error}"
+                                            );
+                                        }
                                     }
-                                    target_to_use = Some((true, dynamic_address));
-                                    break;
-                                } else {
-                                    println!("Failed to dynamic address for {pid:012x}");
                                 }
                             }
-                        } else {
-                            println!("Failed to fetch address for I3C device");
+                            Err(error) => {
+                                println!("Failed to fetch address for I3C device: {error}");
+                            }
                         }
                     } else if let Some(device) = target.i2c_device().await? {
-                        if let Ok(address) = device.address().await {
-                            if address == required {
-                                if args.verbose {
-                                    println!("Found I²C sensor with address: {address:04x}");
+                        match device.address().await {
+                            Ok(address) => {
+                                if address == required {
+                                    if args.verbose {
+                                        println!("Found I²C sensor with address: {address:04x}");
+                                    }
+                                    target_to_use = Some((false, address));
+                                    break;
                                 }
-                                target_to_use = Some((false, address));
-                                break;
                             }
-                        } else {
-                            println!("Failed to fetch address for I²C device");
+                            Err(error) => {
+                                println!("Failed to fetch address for I²C device: {error}");
+                            }
                         }
                     }
                 }
